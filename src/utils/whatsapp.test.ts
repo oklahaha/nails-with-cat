@@ -16,6 +16,15 @@ describe('confirmationMessage', () => {
     expect(message.endsWith('有咩唔明隨時問我哋～🐾')).toBe(true);
   });
 
+  it('names the 眼睫毛款式 on lash bookings', () => {
+    const keratin = makeAppointment({ service: '整甲 + 眼睫毛', lashStyle: '角蛋白' });
+    expect(confirmationMessage(keratin)).toContain('𝗦𝗲𝗿𝘃𝗶𝗰𝗲：整甲 + 眼睫毛（角蛋白）\n');
+    // Blank on older rows: 嫁接睫毛
+    expect(confirmationMessage(makeAppointment({ service: '眼睫毛' }))).toContain(
+      '𝗦𝗲𝗿𝘃𝗶𝗰𝗲：眼睫毛（嫁接睫毛）\n'
+    );
+  });
+
   it('leaves out a missing end time and duration', () => {
     const message = confirmationMessage(makeAppointment({ durationMinutes: 0 }));
     expect(message).toContain('（一）14:00\n');

@@ -35,6 +35,13 @@ describe('topUpPrice', () => {
     expect(topUpPrice(nails, history, '陳小姐', date)).toBe(0);
   });
 
+  it('counts only 嫁接睫毛 for 補眼睫毛, while a 角蛋白 整甲 + 眼睫毛 still counts for 補甲', () => {
+    const keratin = { lashStyle: '角蛋白' };
+    const history = [set('眼睫毛', '2026-11-08'), set('整甲 + 眼睫毛', '2026-11-18', keratin)];
+    expect(topUpPrice(lashes, history, '陳小姐', date)).toBe(214);
+    expect(topUpPrice(nails, history, '陳小姐', date)).toBe(0);
+  });
+
   it('skips a set the customer didn\'t come to', () => {
     const history = [set('眼睫毛', '2026-11-08'), set('眼睫毛', '2026-11-18', { status: 'No show' })];
     expect(topUpPrice(lashes, history, '陳小姐', date)).toBe(214);
@@ -68,6 +75,6 @@ describe('lastSetHint', () => {
   });
 
   it('says when there was none in the lookback', () => {
-    expect(lastSetHint(lashes, undefined, date)).toBe('過去 14 日冇做過眼睫毛');
+    expect(lastSetHint(lashes, undefined, date)).toBe('過去 14 日冇做過嫁接睫毛');
   });
 });

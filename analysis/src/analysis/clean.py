@@ -62,6 +62,8 @@ APPOINTMENT_COLUMNS = {
     "拆甲": "removal_raw",
     "延長": "extension_raw",
     "訂金處理": "deposit_handling",
+    # 嫁接睫毛 / 角蛋白 on 眼睫毛 and 整甲 + 眼睫毛; optional, blank (older rows) means 嫁接睫毛
+    "眼睫毛款式": "lash_style",
 }
 REQUIRED_APPOINTMENT_COLUMNS = ["預約ID", "活動", "顧客姓名", "日期", "時間", "收費", "狀態"]
 
@@ -229,7 +231,7 @@ def clean_appointments(rows: list[list[Any]]) -> pd.DataFrame:
     raw = rows_to_frame(rows, APPOINTMENT_COLUMNS, REQUIRED_APPOINTMENT_COLUMNS)
     df = pd.DataFrame({"sheet_row": raw["sheet_row"]})
     df["appointment_id"] = raw["appointment_id"].map(cell_text)
-    for col in ["service", "notes", "customer_raw", "hand_foot", "status", "complex_design"]:
+    for col in ["service", "notes", "customer_raw", "hand_foot", "status", "complex_design", "lash_style"]:
         df[col] = raw[col].map(cell_text)
     df["date"] = pd.to_datetime(raw["date_raw"].map(serial_to_date))
     # Text dates are legal (Code.gs reads them as d/m/yyyy) but worth counting

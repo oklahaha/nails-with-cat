@@ -12,6 +12,8 @@
  *   sheet's 訂金 column); every service but 特別事項. New bookings start on paid.
  * - hasNailExtras → the form asks for 複雜款 (COMPLEX_DESIGN_OPTIONS), 延長
  *   (EXTENSION_OPTIONS) and NAIL_EXTRAS (TRUE / FALSE columns).
+ * - hasLashStyle → the form asks for 眼睫毛款式 (LASH_STYLE_OPTIONS); the
+ *   service's 眼睫毛 part is priced as 嫁接睫毛, and 角蛋白 takes less.
  * - color → calendar bar/block colour. The first five keep the AppSheet
  *   timetable's hues (toned down so white text reads on them); the rest
  *   weren't visible there, so they're picked to be distinct.
@@ -32,11 +34,13 @@ export const SERVICES = [
   },
   {
     name: '眼睫毛',
+    // For 嫁接睫毛; 角蛋白 takes less (EXTRA_MINUTES / EXTRA_PRICE)
     durationMinutes: 120,
     price: 428,
     color: '#2E9E58',
     noHandOrFoot: true,
     hasDeposit: true,
+    hasLashStyle: true,
   },
   {
     name: '整甲 + 眼睫毛',
@@ -49,6 +53,7 @@ export const SERVICES = [
     color: '#8150D6',
     hasNailExtras: true,
     hasDeposit: true,
+    hasLashStyle: true,
   },
   // price is the full price; the forms lower it after a recent set (topUpPrice)
   {
@@ -123,6 +128,16 @@ export function toExtension(value: string | boolean | undefined): Extension {
   return EXTENSION_OPTIONS.find((option) => option === value) ?? EXTENSION_OPTIONS[0];
 }
 
+/** 眼睫毛款式 options, spelled as in the sheet; the first is the default. */
+export const LASH_STYLE_OPTIONS = ['嫁接睫毛', '角蛋白'] as const;
+
+export type LashStyle = (typeof LASH_STYLE_OPTIONS)[number];
+
+/** A sheet value as one of the options, with blank or unknown ones (rows from before the column) as 嫁接睫毛. */
+export function toLashStyle(value: string | undefined): LashStyle {
+  return LASH_STYLE_OPTIONS.find((option) => option === value) ?? LASH_STYLE_OPTIONS[0];
+}
+
 /** Other 整甲 add-ons, each a TRUE / FALSE column in the sheet named by its label. */
 export const NAIL_EXTRAS = [{ key: 'removal', label: '拆甲' }] as const;
 
@@ -144,11 +159,13 @@ export type ServiceChoices = Partial<NailExtras> & {
   complexDesign?: string;
   extension?: string;
   handOrFoot?: string;
+  lashStyle?: string;
 };
 
 type ChoiceAmounts = {
   complexDesign: Record<ComplexDesign, number>;
   extension: Record<Extension, number>;
+  lashStyle: Record<LashStyle, number>;
   removal: number;
 };
 
@@ -156,6 +173,8 @@ type ChoiceAmounts = {
 const EXTRA_MINUTES: ChoiceAmounts = {
   complexDesign: { 不是複雜款: 0, 半個鐘: 30, 一個鐘: 60 },
   extension: { 不延長: 0, 幾隻: 30, 全手: 60 },
+  // The services' 眼睫毛 part is 嫁接睫毛's 2 h; 角蛋白 is 1 h
+  lashStyle: { 嫁接睫毛: 0, 角蛋白: -60 },
   removal: 30,
 };
 
@@ -163,10 +182,12 @@ const EXTRA_MINUTES: ChoiceAmounts = {
 const EXTRA_PRICE: ChoiceAmounts = {
   complexDesign: { 不是複雜款: 0, 半個鐘: 60, 一個鐘: 120 },
   extension: { 不延長: 0, 幾隻: 50, 全手: 100 },
+  // 嫁接睫毛 is $428, 角蛋白 $318
+  lashStyle: { 嫁接睫毛: 0, 角蛋白: 318 - 428 },
   removal: 0,
 };
 
-/** `base`, or its 手/腳 override, plus the add-ons that apply. */
+/** `base`, or its 手/腳 override, adjusted for 眼睫毛款式, plus the add-ons that apply. */
 function withChoices(
   service: ServiceType,
   base: number,
@@ -175,7 +196,9 @@ function withChoices(
   choices: ServiceChoices
 ): number {
   const handOrFoot = choices.handOrFoot ?? '';
-  const start = byHandOrFoot?.[handOrFoot] ?? base;
+  const start =
+    (byHandOrFoot?.[handOrFoot] ?? base) +
+    (usesLashStyle(service) ? extra.lashStyle[toLashStyle(choices.lashStyle)] : 0);
   if (!showsNailExtras(service, handOrFoot)) return start;
   return (
     start +
@@ -214,6 +237,11 @@ export function usesDeposit(service: string): boolean {
 export function usesNailExtras(service: string): boolean {
   const found = SERVICES.find((s) => s.name === service);
   return !!(found && 'hasNailExtras' in found && found.hasNailExtras);
+}
+
+export function usesLashStyle(service: string): boolean {
+  const found = SERVICES.find((s) => s.name === service);
+  return !!(found && 'hasLashStyle' in found && found.hasLashStyle);
 }
 
 /** 腳 bookings don't get the 整甲 add-ons. */

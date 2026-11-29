@@ -36,6 +36,9 @@ def test_default_duration_follows_the_app_rules():
     assert default_duration("整甲", "腳", "一個鐘", removal=True) == 60
     assert default_duration("整甲 + 眼睫毛", "手 + 腳") == 180 + 120
     assert default_duration("補眼睫毛") == 60
+    assert default_duration("眼睫毛", lash_style="角蛋白") == 60
+    assert default_duration("整甲 + 眼睫毛", "手", lash_style="角蛋白") == 120 + 60
+    assert default_duration("整甲", "手", lash_style="角蛋白") == 120
     assert math.isnan(default_duration("特別事項"))
 
 

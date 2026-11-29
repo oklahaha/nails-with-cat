@@ -40,4 +40,20 @@ describe('default Duration and 收費', () => {
     expect(defaultDurationFor('整甲', all)).toBe(120 + 30 + 60 + 60);
     expect(defaultPriceFor('整甲', all)).toBe(218 + 0 + 100 + 120);
   });
+
+  it.each<[string, number, number]>([
+    ['嫁接睫毛', 120, 428],
+    ['角蛋白', 60, 318],
+  ])('眼睫毛 as %s', (lashStyle, minutes, price) => {
+    expect(defaultDurationFor('眼睫毛', { lashStyle })).toBe(minutes);
+    expect(defaultPriceFor('眼睫毛', { lashStyle })).toBe(price);
+  });
+
+  it('眼睫毛款式 blank (older rows) reads as 嫁接睫毛, and 整甲 + 眼睫毛 takes 角蛋白 too', () => {
+    expect(defaultDurationFor('眼睫毛', {})).toBe(120);
+    const hand = { handOrFoot: '手', ...none, lashStyle: '角蛋白' };
+    expect(defaultDurationFor('整甲 + 眼睫毛', hand)).toBe(120 + 60);
+    expect(defaultPriceFor('整甲 + 眼睫毛', hand)).toBe(218 + 318);
+    expect(defaultPriceFor('整甲', hand)).toBe(218);
+  });
 });

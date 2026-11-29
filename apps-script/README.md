@@ -61,6 +61,12 @@ The results spreadsheet has three tabs, all rewritten each night: 客人分析, 
 
 New customers can record how they found the studio (朋友介紹, Instagram, 小紅書, …), which the analysis uses to compare how often each source's new customers come back. It lives in a **來源** column at the end of the **顧客** tab, which the script adds by itself the first time a customer is saved with a source (`ensureSourceColumn_`): nothing to set up beyond deploying this `Code.gs`. Existing columns don't move, so AppSheet keeps working and ignores the new column until its structure is regenerated.
 
+## Lash style (眼睫毛款式)
+
+眼睫毛 and 整甲 + 眼睫毛 bookings record 嫁接睫毛 or 角蛋白 in an **眼睫毛款式** column of **預約資料** (anywhere: columns are found by header). Unlike 來源, the script doesn't add it: before deploying this `Code.gs`, check the header is spelled exactly `眼睫毛款式` in the sheet `SPREADSHEET_ID` points at (the test copy and the real sheet). Lists and other services' saves work without it, but every lash booking save fails with 「預約資料沒有「眼睫毛款式」欄」. Blank cells on older rows read as 嫁接睫毛.
+
+This app writes format 3, which a format-2-only script refuses (so a rolled-back script can't drop the style); this script also takes 2 from the TestFlight build from before 眼睫毛款式, which sends no style, which the script writes as 嫁接睫毛, the style it priced, so it can keep saving, except edits to a booking already 角蛋白, which it refuses (此預約已改為角蛋白…): the app undoes and reports just that edit, and later writes carry on. An app on another format holds its writes until both match. Apps from before the format check (the build in use before 報價 by photo) can't hold them: their writes refused by the new script are lost, so redeploy while neither phone has unsent changes, then reopen the app on both phones.
+
 ## Marking finished bookings 已完成
 
 `completePastBookings` changes 狀態 from `預約` to `已完成` once a booking's End Time has passed, looking back 30 days. It leaves `No show` and 特別事項 alone, and sends no push. A wrongly marked booking can still be changed in the app. To turn it on:

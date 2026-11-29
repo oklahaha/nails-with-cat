@@ -13,7 +13,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
-import { AuthError, ScriptOutdatedError } from '@/services/appointmentsApi';
+import { AppOutdatedError, AuthError, ScriptOutdatedError } from '@/services/appointmentsApi';
 import { showAlert } from '@/utils/alert';
 import { readStored, writeStoredNow } from '@/utils/persistentStorage';
 
@@ -72,6 +72,8 @@ function schedule(record: WriteRecord): void {
         held = true;
         if (e instanceof ScriptOutdatedError) {
           showAlert('未能儲存', 'Apps Script 需要更新。修改會保留在手機，更新後重新開啟 App 便會送出。');
+        } else if (e instanceof AppOutdatedError) {
+          showAlert('未能儲存', 'App 需要更新。修改會保留在手機，請完全關閉再重新開啟 App，更新後便會送出。');
         }
         return;
       }

@@ -62,6 +62,8 @@ const COL = {
   extension: '延長',
   // 保留 when the customer keeps the deposit for their next booking, else blank
   depositHandling: '訂金處理',
+  // 嫁接睫毛 / 角蛋白, only used by 眼睫毛 and 整甲 + 眼睫毛; blank on older rows
+  lashStyle: '眼睫毛款式',
 };
 
 /**
@@ -139,6 +141,11 @@ const COMPLETE_LOOKBACK_DAYS = 30;
 
 /** 活動 for notes rather than customer bookings: no customer and a blank 狀態. */
 const SPECIAL_SERVICE = '特別事項';
+// Services with 眼睫毛款式, and the style blank rows read as (LASH_STYLE_OPTIONS in services.ts)
+const LASH_SERVICES = ['眼睫毛', '整甲 + 眼睫毛'];
+const DEFAULT_LASH_STYLE = '嫁接睫毛';
+// The app's NO_SHOW 狀態
+const NO_SHOW_STATUS = 'No show';
 
 /**
  * How to read dates stored as plain text (not real date cells) with slashes.
@@ -150,15 +157,36 @@ const TEXT_DATE_ORDER = 'DMY';
 const DEFAULT_COUNTRY_CODE = '852';
 
 /**
- * The booking and photo write format (WRITE_FORMAT in appointmentsApi.ts),
- * bumped when it changes: 2 is 報價 by photo and 延長's three options. The app
- * checks it through ping before writing, and writes in another format are
- * refused, so a phone and script on different versions can't half-save.
+ * The booking and photo write formats this script accepts (WRITE_FORMAT in
+ * appointmentsApi.ts), bumped when it changes: 2 is 報價 by photo and 延長's
+ * three options, 3 adds 眼睫毛款式. 2 is still taken from the TestFlight build
+ * before 眼睫毛款式, whose missing style is written as 嫁接睫毛, the style it
+ * priced; a format-2-only script refuses 3, so the new app never saves a
+ * 角蛋白's price without its style. The app checks them through ping before
+ * writing, and writes in another format are refused, so a phone and script on
+ * different versions can't half-save.
  */
-const WRITE_FORMAT = 2;
+const WRITE_FORMATS = [2, 3];
+
+/**
+ * An app from before 眼睫毛款式 sends none, which parseAppointmentInput_ writes as
+ * 嫁接睫毛, the style it priced. On a booking already 角蛋白 (an older app's No show
+ * or 保留訂金, or its edit queued before updating) that would quietly change the
+ * treatment, so the save is refused: not with requireWriteFormat_'s message, which
+ * makes the app hold its whole outbox, but as an ordinary failure, undone and reported.
+ */
+function requireLashStyleKept_(input, currentService, currentStyle) {
+  // The app sends a style on every edit ('' for other services), so none means an
+  // older app, whatever service it sends: its copy may predate the 角蛋白. A style
+  // left on a booking since changed to another service no longer applies
+  if (input.lashStyle == null && LASH_SERVICES.indexOf(String(currentService || '').trim()) !== -1 &&
+      currentStyle && currentStyle !== DEFAULT_LASH_STYLE) {
+    throw new Error('此預約已改為' + currentStyle + '，未能儲存這次修改，請更新 App 後再改');
+  }
+}
 
 function requireWriteFormat_(body) {
-  if (Number(body.format) !== WRITE_FORMAT) throw new Error('請先更新 App 再儲存');
+  if (WRITE_FORMATS.indexOf(Number(body.format)) === -1) throw new Error('請先更新 App 再儲存');
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +200,8 @@ function doGet(e) {
 
     switch (params.action) {
       case 'ping':
-        return { spreadsheetName: openSpreadsheet_().getName(), writeFormat: WRITE_FORMAT };
+        // writeFormat stays 2 for the build before 眼睫毛款式, which checks for exactly that
+        return { spreadsheetName: openSpreadsheet_().getName(), writeFormat: 2, writeFormats: WRITE_FORMATS };
       case 'listAppointments':
         return { appointments: listAppointments_(params.from, params.to) };
       case 'listCustomers':
@@ -449,6 +478,8 @@ function toAppointment_(row, customers, tz, photos) {
   if (price != null) apt.price = price;
   const complexDesign = cellText_(row, COL.complexDesign);
   if (complexDesign) apt.complexDesign = complexDesign;
+  const lashStyle = cellText_(row, COL.lashStyle);
+  if (lashStyle) apt.lashStyle = lashStyle;
   const extensionText = cellText_(row, COL.extension);
   if (extensionText) putExtension_(apt, toExtension_(row.values[COL.extension]) || extensionText);
   Object.keys(FLAG_COL).forEach(function (key) {
@@ -739,6 +770,14 @@ function parseAppointmentInput_(input) {
           ? customerName
           : null,
     complexDesign: input.complexDesign != null ? String(input.complexDesign).trim() : null,
+    // A lash booking sent without one (an edit queued before 眼睫毛款式) was priced and
+    // timed as 嫁接睫毛: written as such, so its 收費 and Duration never sit beside a 角蛋白
+    lashStyle:
+      input.lashStyle != null
+        ? String(input.lashStyle).trim()
+        : LASH_SERVICES.indexOf(service) !== -1
+          ? DEFAULT_LASH_STYLE
+          : null,
     extension: input.extension != null ? extensionOrThrow_(input.extension) : null,
     keepDeposit: input.keepDeposit != null ? toBoolean_(input.keepDeposit) : null,
     // FLAG_COL fields that were sent, as TRUE / FALSE
@@ -768,7 +807,7 @@ function requireColumn_(headers, name) {
 }
 
 /**
- * Adds the sent 複雜款, 延長, 保留訂金 and flags to `cells`, erroring if the sheet
+ * Adds the sent 複雜款, 眼睫毛款式, 延長, 保留訂金 and flags to `cells`, erroring if the sheet
  * lacks one's column. `currentHandling` is the row's 訂金處理 on an edit:
  * turning 保留訂金 off clears only a 保留, never another value typed there.
  */
@@ -777,6 +816,12 @@ function putOptionalCells_(cells, headers, a, currentHandling) {
   if (a.complexDesign != null) {
     requireColumn_(headers, COL.complexDesign);
     cells[COL.complexDesign] = plainText_(a.complexDesign);
+  }
+  // A blank one (the app's for other services) only clears a leftover style, so it
+  // doesn't need the column: those bookings save on a sheet without it
+  if (a.lashStyle != null && (a.lashStyle !== '' || headers.indexOf(COL.lashStyle) !== -1)) {
+    requireColumn_(headers, COL.lashStyle);
+    cells[COL.lashStyle] = plainText_(a.lashStyle);
   }
   if (a.extension != null) {
     requireColumn_(headers, COL.extension);
@@ -811,6 +856,7 @@ function appointmentResponse_(id, a, status, customer) {
   if (a.price != null) out.price = a.price;
   // 報價 are added by updateAppointment_; a new booking's are saved with its photos
   if (a.complexDesign != null) out.complexDesign = a.complexDesign;
+  if (a.lashStyle != null) out.lashStyle = a.lashStyle;
   if (a.extension != null) putExtension_(out, a.extension);
   if (a.keepDeposit) out.keepDeposit = true;
   Object.keys(a.flags).forEach(function (key) {
@@ -931,6 +977,36 @@ function updateAppointment_(id, input, writeId) {
       saved.repeated = true;
       return saved;
     }
+    // No show / 保留訂金: write only 狀態 or 訂金處理, so a phone with an older copy
+    // of the row doesn't put back its 活動, 收費, Duration or 眼睫毛款式
+    if (input.markOnly === true) {
+      // Changed to 特別事項 on the other phone meanwhile: it keeps 狀態 blank and has no 訂金
+      if (cellText_(current, COL.service) === SPECIAL_SERVICE) {
+        throw new Error('此預約已改為特別事項，未能儲存');
+      }
+      // 保留 only on a paid booking the customer came to; turning it off is always allowed
+      if (a.keepDeposit === true &&
+          (!toBoolean_(current.values[FLAG_COL.deposit]) || cellText_(current, COL.status) === NO_SHOW_STATUS)) {
+        throw new Error('此預約未付訂金或已標記 No show，未能保留訂金');
+      }
+      // Read before writing, so a missing 相片 tab fails the mark rather than after it
+      const photosNow = readPhotos_(ss);
+      const marks = {};
+      if (hasStatus) marks[COL.status] = plainText_(status);
+      putOptionalCells_(marks, headers, { keepDeposit: a.keepDeposit, flags: {} },
+        cellText_(current, COL.depositHandling));
+      Object.keys(marks).forEach(function (h) {
+        const c = headers.indexOf(h);
+        if (c !== -1) sheet.getRange(rowIndex, c + 1).setValue(marks[h]);
+      });
+      SpreadsheetApp.flush();
+      if (writeId) addWriteReceipt_(writeId);
+      const after = toRows_(headers, range.getValues(), range.getDisplayValues())[0];
+      const marked = toAppointment_(after, customers, ss.getSpreadsheetTimeZone(), photosNow);
+      if (marked.referencePhotos && !marked.quotes) marked.quotes = [];
+      return marked;
+    }
+    requireLashStyleKept_(input, cellText_(current, COL.service), cellText_(current, COL.lashStyle));
     // Read before any write, so a missing column leaves the booking as it was
     const photoTab = photoTab_(ss);
     const photos = photoPricePlan_(photoTab, String(id).trim(), a.quotes, a.price);

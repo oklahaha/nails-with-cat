@@ -226,6 +226,7 @@ def price_rows(frames: Frames) -> list[dict]:
     v = frames.visits
     v = v[(v["date"] > end - pd.Timedelta(days=PRICE_WINDOW_DAYS)) & v["service"].isin(FULL_SETS)
           & (v["hand_foot"] == "手") & v["price"].notna()].copy()
+    v = v[~PR.is_keratin(v)]  # the rows compare against 嫁接睫毛's list price
     if v.empty:
         return []
     v["list_price"] = PR.list_price(v)

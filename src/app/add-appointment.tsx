@@ -39,6 +39,7 @@ import {
   HAND_OR_FOOT_OPTIONS,
   COMPLEX_DESIGN_OPTIONS,
   EXTENSION_OPTIONS,
+  LASH_STYLE_OPTIONS,
   NAIL_EXTRAS,
 } from '@/constants/services';
 import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
@@ -89,6 +90,9 @@ export default function AddAppointmentScreen() {
     setComplexDesign,
     extension,
     setExtension,
+    lashStyle,
+    setLashStyle,
+    showLashStyle,
     nailExtras,
     setNailExtra,
     status,
@@ -348,6 +352,29 @@ export default function AddAppointmentScreen() {
                 <FieldError failedSaves={failedSaves} reduceMotion={reduceMotion} message={errors.quote} />
               </Section>
             )}
+
+            {showLashStyle ? (
+              <Section title="眼睫毛款式">
+                <View style={styles.segmented}>
+                  {LASH_STYLE_OPTIONS.map((option) => {
+                    const selected = lashStyle === option;
+                    return (
+                      <Pressable
+                        key={option}
+                        onPress={() => setLashStyle(option)}
+                        style={[styles.segment, selected && styles.segmentSelected]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                      >
+                        <Text style={[styles.segmentText, selected && styles.segmentTextSelected]}>
+                          {option}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Section>
+            ) : null}
 
             {usesHandOrFoot(service) ? (
               <Section title="手/腳">

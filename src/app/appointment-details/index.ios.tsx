@@ -41,6 +41,8 @@ import {
   serviceColor,
   showsNailExtras,
   toComplexDesign,
+  toLashStyle,
+  usesLashStyle,
   toExtension,
   usesDeposit,
   usesHandOrFoot,
@@ -206,6 +208,9 @@ export default function AppointmentDetailsScreen() {
         {isSpecial ? null : (
           <>
             <Section title="詳情">
+              {usesLashStyle(appointment.service) ? (
+                <Row label="眼睫毛款式" value={toLashStyle(appointment.lashStyle)} />
+              ) : null}
               {usesHandOrFoot(appointment.service) ? (
                 <Row label="手/腳" value={appointment.handOrFoot} />
               ) : null}

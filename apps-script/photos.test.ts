@@ -192,11 +192,64 @@ describe('相片 tab', () => {
     expect(f.bookings.rows[2][2]).toBe(400);
   });
 
+  it('writes only 狀態 for a No show mark, leaving the rest of the row as the sheet has it', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('狀態');
+    f.bookings.rows[2].push('預約');
+    f.call(`(function () {
+      readCustomers_ = function () { return { byId: {}, byName: {} }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '狀態'] }; };
+    })()`);
+    // The phone's older copy says 眼睫毛 at $428; the sheet has 整甲 at $218
+    const marked = f.call(`updateAppointment_('${ID}', { customerName: 'a', date: '2026-11-26', time: '10:00', service: '眼睫毛', price: 428, status: 'No show', markOnly: true })`);
+    expect(f.bookings.rows[2]).toEqual([ID, '整甲', 218, 'No show']);
+    expect(marked).toMatchObject({ service: '整甲', price: 218, status: 'No show' });
+  });
+
+  it('refuses a mark on a booking since changed to 特別事項, and one without the 相片 tab, before writing', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('狀態');
+    f.bookings.rows[2].push('');
+    f.call(`(function () {
+      readCustomers_ = function () { return { byId: {}, byName: {} }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '狀態'] }; };
+    })()`);
+    const mark = `updateAppointment_('${ID}', { customerName: 'a', date: '2026-11-26', time: '10:00', service: '整甲', status: 'No show', markOnly: true })`;
+    f.bookings.rows[2][1] = '特別事項';
+    expect(() => f.call(mark)).toThrow('特別事項');
+    f.bookings.rows[2][1] = '整甲';
+    f.call('(function () { readPhotos_ = function () { throw new Error("試算表沒有「相片」分頁"); }; })()');
+    expect(() => f.call(mark)).toThrow('相片');
+    expect(f.bookings.rows[2][3]).toBe('');
+  });
+
+  it('sets 保留 only on a booking the sheet has as paid, and always lets it be cleared', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('狀態', '訂金', '訂金處理');
+    f.bookings.rows[2].push('預約', false, '保留');
+    const headers = "['預約ID', '活動', '收費', '狀態', '訂金', '訂金處理']";
+    f.call(`(function () {
+      readCustomers_ = function () { return { byId: {}, byName: {} }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ${headers} }; };
+    })()`);
+    const mark = (keep: boolean) =>
+      f.call(`updateAppointment_('${ID}', { customerName: 'a', date: '2026-11-26', time: '10:00', service: '整甲', keepDeposit: ${keep}, markOnly: true })`);
+    // The other phone cleared 訂金 meanwhile
+    expect(() => mark(true)).toThrow('未付訂金');
+    mark(false);
+    expect(f.bookings.rows[2][5]).toBe('');
+    f.bookings.rows[2][4] = true;
+    mark(true);
+    expect(f.bookings.rows[2][5]).toBe('保留');
+  });
+
   it('refuses booking and photo writes in another format', () => {
     const f = fixture();
     expect(() => f.call('requireWriteFormat_({})')).toThrow('請先更新 App');
     expect(() => f.call('requireWriteFormat_({ format: 1 })')).toThrow('請先更新 App');
+    // 2: the TestFlight build before 眼睫毛款式; 3: this app
     expect(f.call('requireWriteFormat_({ format: 2 })')).toBeNull();
+    expect(f.call('requireWriteFormat_({ format: 3 })')).toBeNull();
   });
 
   it('puts back only the photo price cells written, formulas as formulas', () => {

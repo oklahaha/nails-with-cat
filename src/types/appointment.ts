@@ -3,11 +3,12 @@
  *
  * Sheet "預約資料" columns:
  *   預約ID, 活動, 備注, 顧客姓名, 日期, 時間, Duration, 手/腳, 收費, 狀態, End Time, View, 訂金,
- *   複雜款, 拆甲, 延長 (不延長 / 幾隻 / 全手; older rows TRUE / FALSE), 訂金處理 (完成作品, 參考作品, 報價 are no longer used)
+ *   複雜款, 拆甲, 延長 (不延長 / 幾隻 / 全手; older rows TRUE / FALSE), 訂金處理, 眼睫毛款式 (完成作品, 參考作品, 報價 are no longer used)
  *   (View holds the customer's name, or 備注 for 特別事項 rows; the script fills it in)
  *   (訂金 is used by every service but 特別事項)
  *   (複雜款 is 不是複雜款 / 半個鐘 / 一個鐘, and 拆甲 and 延長 are TRUE / FALSE; only 整甲 and
  *   整甲 + 眼睫毛 use them)
+ *   (眼睫毛款式 is 嫁接睫毛 / 角蛋白, used by 眼睫毛 and 整甲 + 眼睫毛; blank reads as 嫁接睫毛)
  *   (訂金處理 holds 保留 when the customer keeps the deposit for the next booking)
  *
  * Sheet "相片" columns: 預約ID, Type (參考作品 / 完成作品), 相片路徑 (Google Drive path),
@@ -25,6 +26,7 @@ import type {
   ComplexDesign,
   Extension,
   HandOrFoot,
+  LashStyle,
   NailExtras,
   ServiceType,
 } from '@/constants/services';
@@ -73,6 +75,8 @@ export type Appointment = {
   removal?: boolean;
   /** 延長 — 不延長 / 幾隻 / 全手 (older rows: TRUE / FALSE, read as 全手 / 不延長) */
   extension?: string;
+  /** 眼睫毛款式 — 嫁接睫毛 / 角蛋白 (blank on older rows, read as 嫁接睫毛) */
+  lashStyle?: string;
   /** 狀態 */
   status: AppointmentStatus;
   /** End Time — HH:mm */
@@ -109,6 +113,8 @@ export type NewAppointmentInput = Partial<NailExtras> & {
   complexDesign?: ComplexDesign;
   /** 延長 — only written when sent */
   extension?: Extension;
+  /** 眼睫毛款式 — only written when sent; the forms send '' for other services */
+  lashStyle?: LashStyle | '';
   /** 保留訂金 — writes 保留 to 訂金處理 (or clears it), only when sent */
   keepDeposit?: boolean;
   /** View — 特別事項 sends 備注; when omitted the script writes the customer's name */
@@ -119,4 +125,9 @@ export type NewAppointmentInput = Partial<NailExtras> & {
 export type UpdateAppointmentInput = NewAppointmentInput & {
   /** 狀態 — left unchanged in the sheet when omitted */
   status?: AppointmentStatus;
+  /**
+   * No show / 保留訂金: the script writes only 狀態 and 訂金處理 and answers with
+   * the row as it is, so an older cached copy can't put the rest back.
+   */
+  markOnly?: boolean;
 };

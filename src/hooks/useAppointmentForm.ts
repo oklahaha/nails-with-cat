@@ -22,10 +22,13 @@ import {
   showsNailExtras,
   toComplexDesign,
   toExtension,
+  toLashStyle,
   usesDeposit,
   usesHandOrFoot,
+  usesLashStyle,
   usesNailExtras,
   type HandOrFoot,
+  type LashStyle,
   type NailExtra,
 } from '@/constants/services';
 import { addPhotos, saveAppointment, wasRemovedHere } from '@/hooks/appointmentWrites';
@@ -95,6 +98,8 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
     toComplexDesign(editing?.complexDesign)
   );
   const [extension, setExtension] = useState(() => toExtension(editing?.extension));
+  // Unset until picked: until then an edit follows the live booking's (below)
+  const [pickedLashStyle, setPickedLashStyle] = useState<LashStyle>();
   const [nailExtras, setNailExtras] = useState(() => nailExtrasOf(editing));
   const setNailExtra = (key: NailExtra, on: boolean) => {
     setNailExtras((prev) => ({ ...prev, [key]: on }));
@@ -111,6 +116,15 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   // uploads picks straight away, as the details do, and removes in the viewer
   const referenceDrafts = useDraftPhotos('reference');
   const live = useLiveAppointment(editing?.id) ?? editing;
+  // One the other phone changed shows here, so saving doesn't write the old one back
+  // A style left from before the booking became another service doesn't count
+  const lashStyle =
+    pickedLashStyle ??
+    toLashStyle(live && usesLashStyle(live.service) ? live.lashStyle : undefined);
+  // Tapping the style already shown isn't a pick: it would reprice an edit's 收費
+  const setLashStyle = (next: LashStyle) => {
+    if (next !== lashStyle) setPickedLashStyle(next);
+  };
   const savedPhotos = live ? photosOf(live, 'reference') : [];
   const savedAdd = useAddPhotos('reference', savedPhotos.length, (picked) => {
     if (live) addPhotos(live, 'reference', picked);
@@ -181,6 +195,7 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const showNailExtras = showsNailExtras(service, handOrFoot);
   // Only 整甲 and 整甲 + 眼睫毛 take 參考作品 and 報價
   const showReference = usesNailExtras(service);
+  const showLashStyle = usesLashStyle(service);
   // Hidden add-ons are saved cleared, so a booking switched to 腳 drops them
   const appliedNailExtras = showNailExtras
     ? { complexDesign, extension, ...nailExtras }
@@ -215,7 +230,7 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const rulePrice =
     quoteValue ??
     topUpPrice ??
-    (service ? defaultPriceFor(service, { handOrFoot, ...appliedNailExtras }) : undefined);
+    (service ? defaultPriceFor(service, { handOrFoot, lashStyle, ...appliedNailExtras }) : undefined);
   // Edits keep the sheet's 收費 until something the price depends on changes,
   // then follow the same rules as a new booking
   const priceKey = [
@@ -224,6 +239,8 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
     appliedNailExtras.complexDesign,
     appliedNailExtras.removal,
     appliedNailExtras.extension,
+    // Only picking counts, like 報價: a change from the other phone keeps the sheet's 收費
+    showLashStyle ? (pickedLashStyle ?? '') : '',
     isTopUp ? customerName.trim() : '',
     isTopUp ? date : '',
     // Only typing that changes the 報價 收費 follows (the first one) counts: a
@@ -256,7 +273,7 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
       ? specialDuration
       : undefined
     : service
-      ? defaultDurationFor(service, { handOrFoot, ...appliedNailExtras })
+      ? defaultDurationFor(service, { handOrFoot, lashStyle, ...appliedNailExtras })
       : undefined;
   const endTime = validTime && duration ? minutesToTime(timeToMinutes(time) + duration) : null;
   // Shown as soon as 完結 is before 開始, not only on save
@@ -360,7 +377,10 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
           deposit: usesDeposit(chosen) ? deposit : undefined,
           ...(usesNailExtras(chosen) ? appliedNailExtras : {}),
         };
-    return editing ? { ...input, status: isSpecial ? '' : status } : input;
+    // Always sent, blank for other services (clearing a style left from before), so
+    // only an app from before 眼睫毛款式 sends none: the script guards 角蛋白 from those
+    const withStyle = { ...input, lashStyle: usesLashStyle(chosen) ? lashStyle : ('' as const) };
+    return editing ? { ...withStyle, status: isSpecial ? '' : status } : withStyle;
   };
 
   // One save confirmation at a time: a newer one replaces an older one, so two
@@ -503,6 +523,9 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
     setComplexDesign,
     extension,
     setExtension,
+    lashStyle,
+    setLashStyle,
+    showLashStyle,
     nailExtras,
     setNailExtra,
     status,

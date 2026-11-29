@@ -22,14 +22,15 @@ import type {
 import type { Customer, CustomerInput, CustomerKey } from '@/types/customer';
 import type { CustomerAnalytics } from '@/types/customerAnalytics';
 import type { PhotoKind, PhotoSize } from '@/utils/appointmentPhotos';
-import { todayIsoDate } from '@/utils/dates';
+import { minutesToTime, timeToMinutes, todayIsoDate } from '@/utils/dates';
 import { sheetPhone } from '@/utils/phone';
 
 /**
- * The booking and photo write format; must match WRITE_FORMAT in Code.gs,
- * which refuses writes in another one.
+ * The booking and photo write format; must be in WRITE_FORMATS in Code.gs,
+ * which refuses writes in another one. 3 adds 眼睫毛款式, so a script that
+ * would drop it (format 2 only) refuses these writes rather than half-save.
  */
-const WRITE_FORMAT = 2;
+const WRITE_FORMAT = 3;
 let writeFormatChecked: Promise<void> | null = null;
 
 /**
@@ -42,8 +43,10 @@ function ensureWriteFormat(): Promise<void> {
   writeFormatChecked ??= (async () => {
     const params = new URLSearchParams({ action: 'ping', token: apiToken() });
     const res = await request(`${APPS_SCRIPT_WEB_APP_URL}?${params.toString()}`);
-    const data = await parseResponse<{ writeFormat?: number }>(res);
-    if (data.writeFormat !== WRITE_FORMAT) throw new ScriptOutdatedError('Apps Script 需要更新');
+    const data = await parseResponse<{ writeFormats?: number[] }>(res);
+    if (!data.writeFormats?.includes(WRITE_FORMAT)) {
+      throw new ScriptOutdatedError('Apps Script 需要更新');
+    }
   })().catch((e: unknown) => {
     // Checked again next time: offline, or the script updated meanwhile
     writeFormatChecked = null;
@@ -235,6 +238,7 @@ export async function createAppointment(
       complexDesign: input.complexDesign,
       removal: input.removal,
       extension: input.extension,
+      lashStyle: input.lashStyle,
       status: input.service === '特別事項' ? '' : '預約',
     };
 
@@ -289,7 +293,14 @@ export async function updateAppointment(
       complexDesign: input.complexDesign,
       removal: input.removal,
       extension: input.extension,
+      lashStyle: input.lashStyle,
       status: input.status ?? '預約',
+      // A whole row, phone too, as the script answers a No show / 保留訂金 mark (taken whole)
+      phone: MOCK_APPOINTMENTS.find((apt) => apt.customerName === input.customerName.trim())?.phone,
+      endTime:
+        input.durationMinutes != null
+          ? minutesToTime(timeToMinutes(input.time.trim()) + input.durationMinutes)
+          : input.time.trim(),
     };
 
     console.log('[appointmentsApi] mock updateAppointment:', updated);
@@ -582,6 +593,16 @@ export class AuthError extends Error {}
 export class ScriptOutdatedError extends AuthError {}
 
 /**
+ * The script is newer than this app's write format (redeployed while the app
+ * was open, after its ping check). Held like ScriptOutdatedError, so the
+ * write isn't lost; it goes out once the app has updated.
+ */
+export class AppOutdatedError extends AuthError {}
+
+/** requireWriteFormat_'s refusal in Code.gs. */
+const APP_OUTDATED_MESSAGE = '請先更新 App 再儲存';
+
+/**
  * Worth sending again: no answer came back, or the script gave up waiting for
  * its lock while the other phone was saving.
  */
@@ -625,6 +646,7 @@ async function parseResponse<T>(res: Response): Promise<T> {
       if (responseSessions.get(res) === getSession()) signOut();
       throw new AuthError('請重新登入');
     }
+    if (data.error === APP_OUTDATED_MESSAGE) throw new AppOutdatedError(data.error);
     throw new Error(data.error);
   }
   return data;

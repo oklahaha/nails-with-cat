@@ -52,6 +52,8 @@ NAIL_HAND_FOOT_DURATION = {"手": 120, "腳": 60, "手 + 腳": 180}
 COMPLEX_DESIGN_MINUTES = {"半個鐘": 30, "一個鐘": 60}
 # 延長 by level; True is an older row's TRUE (全手)
 EXTENSION_MINUTES = {"幾隻": 30, "全手": 60, True: 60}
+# 眼睫毛款式: the lash part above is 嫁接睫毛's 2 h; 角蛋白 is 1 h
+KERATIN_MINUTES_OFF = 60
 
 
 def service_kind(service: str) -> str:
@@ -74,15 +76,17 @@ def add_service_columns(visits: pd.DataFrame) -> pd.DataFrame:
 
 
 def default_duration(service: str, hand_foot: str = "", complex_design: str = "",
-                     removal: bool | None = None, extension: bool | str | None = None) -> float:
+                     removal: bool | None = None, extension: bool | str | None = None,
+                     lash_style: str = "") -> float:
     """The app's rule for a booking's full length (defaultDurationFor in services.ts).
 
     腳 bookings don't take the 整甲 add-ons. Unknown services give NaN.
     """
     if service not in DEFAULT_DURATION:
         return np.nan
+    keratin_off = KERATIN_MINUTES_OFF if service in ("眼睫毛", "整甲 + 眼睫毛") and lash_style == "角蛋白" else 0
     if service not in ("整甲", "整甲 + 眼睫毛"):
-        return float(DEFAULT_DURATION[service])
+        return float(DEFAULT_DURATION[service] - keratin_off)
     minutes = NAIL_HAND_FOOT_DURATION.get(hand_foot, NAIL_HAND_FOOT_DURATION["手"])
     if service == "整甲 + 眼睫毛":
         minutes += DEFAULT_DURATION["眼睫毛"]
@@ -90,13 +94,14 @@ def default_duration(service: str, hand_foot: str = "", complex_design: str = ""
         minutes += COMPLEX_DESIGN_MINUTES.get(complex_design, 0)
         minutes += 30 if removal else 0
         minutes += EXTENSION_MINUTES.get(extension, 0)
-    return float(minutes)
+    return float(minutes - keratin_off)
 
 
 def best_duration(appointments: pd.DataFrame) -> pd.Series:
     """Minutes per booking: the row's Duration where the app wrote it, else the service default."""
     defaults = appointments.apply(
-        lambda r: default_duration(r["service"], r["hand_foot"], r["complex_design"], r["removal"], r["extension_level"]),
+        lambda r: default_duration(r["service"], r["hand_foot"], r["complex_design"], r["removal"],
+                                   r["extension_level"], r.get("lash_style") or ""),
         axis=1,
     )
     return appointments["duration_min"].where(appointments["duration_reliable"], defaults)

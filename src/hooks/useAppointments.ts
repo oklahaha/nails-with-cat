@@ -23,11 +23,12 @@ import { parseRanges, serializeRanges } from '@/utils/storedAppointments';
 
 const EMPTY: Appointment[] = [];
 
-const STORAGE_KEY = 'appointments-cache-v5';
-/** v1 saved each range's bookings in full, v2 predates keepDeposit, v3 the photos; drop them. */
-removeStored('appointments-cache-v1');
-removeStored('appointments-cache-v2');
-removeStored('appointments-cache-v3');
+const STORAGE_KEY = 'appointments-cache-v6';
+/**
+ * v1 saved each range's bookings in full, v2 predates keepDeposit, v3 the photos,
+ * v5 眼睫毛款式 (a 角蛋白 read as 嫁接睫毛 would be saved back as such); drop them.
+ */
+for (const version of [1, 2, 3, 4, 5]) removeStored(`appointments-cache-v${version}`);
 /** Most recently loaded ranges kept on the device, so storage doesn't grow. */
 const MAX_STORED = 24;
 

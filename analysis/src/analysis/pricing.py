@@ -8,6 +8,8 @@ gap measures how far the new list has taken hold; the regression's year
 effects show the old prices hadn't moved since 2023. CLV and the revenue
 forecast use 收費 as charged, so they move to the new prices on their own.
 
+* 角蛋白 (眼睫毛款式) is priced at its own $318 in list_price, doesn't count as
+  a set for 補眼睫毛, and is left out of the regression and the 價錢 summary rows
 * realisation: per service and year, the share of bookings at the list price
   and the mean difference
 * price_regression: OLS of 收費 on service and year dummies (full sets, 手),
@@ -34,6 +36,14 @@ TOP_UP_TIERS = {
     "補甲": ({"整甲", "整甲 + 眼睫毛"}, [(5, 0)], 30),
 }
 NAIL_SERVICES = {"整甲", "整甲 + 眼睫毛"}
+# 眼睫毛款式: BASE_PRICE's lash part is 嫁接睫毛's $428; 角蛋白 is $318 and isn't topped up
+KERATIN_PRICE_OFF = 428 - 318
+
+
+def is_keratin(visits: pd.DataFrame) -> pd.Series:
+    """眼睫毛 / 整甲 + 眼睫毛 rows done as 角蛋白 (frames without the column have none)."""
+    style = visits["lash_style"] if "lash_style" in visits else pd.Series("", index=visits.index)
+    return visits["service"].isin({"眼睫毛", "整甲 + 眼睫毛"}) & (style == "角蛋白")
 
 
 def list_price(visits: pd.DataFrame) -> pd.Series:
@@ -49,13 +59,18 @@ def list_price(visits: pd.DataFrame) -> pd.Series:
               + v.get("extension_level", v["extension"].map({True: "全手"})).map(EXTENSION_PRICE).fillna(0)
               + v["removal"].fillna(False).astype(bool) * REMOVAL_PRICE)
     price = price + np.where(nails & (hand_foot != "腳"), extras, 0)
+    keratin = is_keratin(v)
+    price = price - np.where(keratin, KERATIN_PRICE_OFF, 0)
 
     # Top-ups: priced from the customer's last full set before the booking
     for service, (sets, tiers, full) in TOP_UP_TIERS.items():
         rows = v.index[v["service"] == service]
         if len(rows) == 0:
             continue
-        set_dates = v.loc[v["service"].isin(sets), ["customer_id", "date"]]
+        is_set = v["service"].isin(sets)
+        if service == "補眼睫毛":
+            is_set &= ~keratin
+        set_dates = v.loc[is_set, ["customer_id", "date"]]
         for i in rows:
             earlier = set_dates[(set_dates["customer_id"] == v.at[i, "customer_id"]) & (set_dates["date"] <= v.at[i, "date"])]
             price.at[i] = full
@@ -87,6 +102,8 @@ def price_regression(visits: pd.DataFrame):
     2. 2025 on, 整甲 / 整甲 + 眼睫毛 for 手: price ~ service + 複雜款 + 延長 + 拆甲
        (what each add-on really adds, against the list)
     """
+    # 角蛋白 is a different, cheaper service: left out so it doesn't read as a discount
+    visits = visits[~is_keratin(visits)]
     full = visits[visits["service"].isin(["整甲", "眼睫毛", "整甲 + 眼睫毛"]) & (visits["hand_foot"] == "手")
                   & visits["price"].notna() & (visits["date"].dt.year >= 2023)].copy()
     full["year"] = full["date"].dt.year.astype(str)

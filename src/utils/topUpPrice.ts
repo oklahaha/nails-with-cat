@@ -1,15 +1,18 @@
 /**
  * Default 收費 for the top-up services, from how recently the customer had
  * the full set they top up, before the booking date:
- * - 補眼睫毛 (after 眼睫毛): within 5 days → $0, within 14 days → $214, else $428
+ * - 補眼睫毛 (after 眼睫毛 as 嫁接睫毛; 角蛋白 isn't topped up): within 5 days → $0, within 14 days → $214, else $428
  * - 補甲 (after 整甲): within 5 days → $0, else $30
  */
+import { toLashStyle } from '@/constants/services';
 import { NO_SHOW, type Appointment } from '@/types/appointment';
 import { addDays, formatShortDate, parseIsoDate } from '@/utils/dates';
 
 export type TopUpRule = {
   /** Services that give the full set, e.g. 眼睫毛 and 整甲 + 眼睫毛. */
   setServices: readonly string[];
+  /** Further narrows which of those bookings count, e.g. only 嫁接睫毛. */
+  countsAsSet?: (apt: Appointment) => boolean;
   /** What the set is called in the footer under 收費. */
   setLabel: string;
   /** Checked in order; the first one the last set falls within wins. */
@@ -22,7 +25,9 @@ export type TopUpRule = {
 const TOP_UP_RULES: Record<string, TopUpRule> = {
   補眼睫毛: {
     setServices: ['眼睫毛', '整甲 + 眼睫毛'],
-    setLabel: '眼睫毛',
+    // 角蛋白 doesn't get a 補; blank (older rows) reads as 嫁接睫毛
+    countsAsSet: (apt) => toLashStyle(apt.lashStyle) === '嫁接睫毛',
+    setLabel: '嫁接睫毛',
     tiers: [
       { withinDays: 5, price: 0 },
       { withinDays: 14, price: 214 },
@@ -63,6 +68,7 @@ export function lastSetDate(
       apt.status !== NO_SHOW &&
       apt.customerName.trim() === name &&
       rule.setServices.includes(apt.service) &&
+      (rule.countsAsSet?.(apt) ?? true) &&
       apt.date <= date &&
       (latest == null || apt.date > latest)
     ) {

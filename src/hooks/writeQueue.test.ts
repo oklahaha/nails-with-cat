@@ -10,9 +10,11 @@ jest.mock('@/utils/persistentStorage', () => ({
 // Defined outside the factory so every launch() sees the same class
 class MockAuthError extends Error {}
 class MockScriptOutdatedError extends MockAuthError {}
+class MockAppOutdatedError extends MockAuthError {}
 jest.mock('@/services/appointmentsApi', () => ({
   AuthError: MockAuthError,
   ScriptOutdatedError: MockScriptOutdatedError,
+  AppOutdatedError: MockAppOutdatedError,
 }));
 const mockAlert = jest.fn();
 jest.mock('@/utils/alert', () => ({ showAlert: (...args: unknown[]) => mockAlert(...args) }));
@@ -32,7 +34,10 @@ function launch(): WriteQueue {
 const outbox = () => JSON.parse(mockStored.get('write-outbox-v1') ?? '[]') as { kind: string }[];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-beforeEach(() => mockStored.clear());
+beforeEach(() => {
+  mockStored.clear();
+  mockAlert.mockClear();
+});
 
 describe('write outbox', () => {
   it('stores a write before sending it and removes it once sent', async () => {
@@ -156,6 +161,21 @@ describe('write outbox', () => {
     const send = defineWrite<string>('save', {
       run: async () => {
         throw new MockScriptOutdatedError('Apps Script 需要更新');
+      },
+      restore: () => {},
+    });
+    send('a');
+    send('b');
+    await settle();
+    expect(outbox()).toHaveLength(2);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps writes the script refused for an older app format, with one alert', async () => {
+    const { defineWrite } = launch();
+    const send = defineWrite<string>('save', {
+      run: async () => {
+        throw new MockAppOutdatedError('請先更新 App 再儲存');
       },
       restore: () => {},
     });

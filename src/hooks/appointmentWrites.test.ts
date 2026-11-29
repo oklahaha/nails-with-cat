@@ -25,6 +25,7 @@ jest.mock('@/services/appointmentsApi', () => ({
   isRetryable: (e: unknown) => e instanceof MockConnectionError,
   AuthError: MockAuthError,
   ScriptOutdatedError: class extends MockAuthError {},
+  AppOutdatedError: class extends MockAuthError {},
 }));
 jest.mock('@/hooks/useAppointments', () => ({
   findCachedAppointment: (...args: unknown[]) => mockFindCached(...args),
@@ -129,6 +130,21 @@ describe('appointment writes', () => {
     expect(mockApi.deleteAppointment).toHaveBeenCalledWith(saved.id);
     // Only the create's own failure is reported
     expect(mockAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks No show alone and takes the sheet\'s row whole, not the older cached copy', async () => {
+    const { saveAppointmentStatus } = load();
+    const cached = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA', price: 428, lashStyle: '嫁接睫毛', phone: '85291234567' });
+    const sheet = makeAppointment({ id: cached.id, price: 318, lashStyle: '角蛋白', status: 'No show', phone: undefined });
+    mockApi.updateAppointment.mockResolvedValueOnce(sheet);
+
+    saveAppointmentStatus(cached, 'No show');
+    await settle();
+
+    expect(mockApi.updateAppointment.mock.calls[0][1]).toMatchObject({ status: 'No show', markOnly: true });
+    expect(mockSettle).toHaveBeenLastCalledWith(cached.id, expect.objectContaining({ price: 318, lashStyle: '角蛋白' }));
+    // The sheet's customer has no phone: the cached copy's isn't kept
+    expect(mockSettle.mock.lastCall?.[1]).toMatchObject({ phone: undefined });
   });
 
   it('resends an edit that got no answer with the same write id', async () => {

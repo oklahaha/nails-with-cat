@@ -19,6 +19,8 @@ import {
   usesHandOrFoot,
   showsNailExtras,
   toComplexDesign,
+  toLashStyle,
+  usesLashStyle,
   toExtension,
   NAIL_EXTRAS,
 } from '@/constants/services';
@@ -97,6 +99,9 @@ export default function AppointmentDetailsScreen() {
         ...(phone ? [{ label: '電話', value: formatPhone(phone), selectable: true }] : []),
         { label: '日期', value: formatDateHeader(appointment.date) },
         { label: '開始時間', value: timeRange },
+        ...(usesLashStyle(appointment.service)
+          ? [{ label: '眼睫毛款式', value: toLashStyle(appointment.lashStyle) }]
+          : []),
         ...(usesHandOrFoot(appointment.service)
           ? [{ label: '手/腳', value: appointment.handOrFoot }]
           : []),

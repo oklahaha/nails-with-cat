@@ -58,7 +58,9 @@ import {
   HAND_OR_FOOT_OPTIONS,
   COMPLEX_DESIGN_OPTIONS,
   EXTENSION_OPTIONS,
+  LASH_STYLE_OPTIONS,
   toExtension,
+  toLashStyle,
   NAIL_EXTRAS,
   SERVICES,
   serviceColor,
@@ -123,6 +125,9 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
     setComplexDesign,
     extension,
     setExtension,
+    lashStyle,
+    setLashStyle,
+    showLashStyle,
     nailExtras,
     setNailExtra,
     status,
@@ -546,6 +551,25 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
                     ) : undefined
                   }
                 >
+                  {showLashStyle ? (
+                    // First: it sets the 眼睫毛 part's time and 收費 (嫁接睫毛 2 h / $428, 角蛋白 1 h / $318)
+                    <LabeledContent label="眼睫毛款式">
+                      <Picker
+                        label="眼睫毛款式"
+                        selection={lashStyle}
+                        onSelectionChange={(value) => {
+                          if (typeof value === 'string') setLashStyle(toLashStyle(value));
+                        }}
+                        modifiers={[pickerStyle('segmented'), labelsHidden(), frame({ width: 180 })]}
+                      >
+                        {LASH_STYLE_OPTIONS.map((option) => (
+                          <Text key={option} modifiers={[tag(option)]}>
+                            {option}
+                          </Text>
+                        ))}
+                      </Picker>
+                    </LabeledContent>
+                  ) : null}
                   {usesHandOrFoot(service) ? (
                     <LabeledContent label="手/腳">
                       <Picker

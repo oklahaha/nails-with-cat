@@ -40,6 +40,18 @@ def test_list_price_charges_50_for_a_few_nails_extended():
     assert PR.list_price(v).tolist() == [268]  # 218 + 50
 
 
+def test_list_price_for_keratin_lashes():
+    v = pd.DataFrame([
+        _visit("眼睫毛", "2026-12-01", customer="b"),  # 嫁接睫毛 (blank): 428
+        _visit("眼睫毛", "2026-12-10", customer="b"),  # 角蛋白: 318
+        _visit("補眼睫毛", "2026-12-12", customer="b"),  # 11 days after the 嫁接睫毛: 214
+        _visit("整甲 + 眼睫毛", "2026-12-01"),  # 角蛋白: 218 + 318
+        _visit("補甲", "2026-12-03"),  # 角蛋白 still counts as a 整甲 set: 0
+    ]).assign(lash_style=["", "角蛋白", "", "角蛋白", ""])
+    assert PR.list_price(v).tolist() == [428, 318, 214, 536, 0]
+    assert PR.is_keratin(v).tolist() == [False, True, False, True, False]
+
+
 def test_apriori_and_rules_on_the_textbook_example():
     # Tan et al. Ch6 market baskets
     items = ["Bread", "Milk", "Diaper", "Beer", "Eggs", "Coke"]

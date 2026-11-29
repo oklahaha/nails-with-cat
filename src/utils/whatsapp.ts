@@ -1,5 +1,6 @@
 import * as Linking from 'expo-linking';
 
+import { toLashStyle, usesLashStyle } from '@/constants/services';
 import type { Appointment } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
 import { formatDuration, parseIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
@@ -49,7 +50,7 @@ function serviceLabel({ service, handOrFoot }: Appointment): string {
 
 /** The studio's 𝐀𝐩𝐩𝐨𝐢𝐧𝐭𝐦𝐞𝐧𝐭 𝐃𝐞𝐭𝐚𝐢𝐥𝐬 template, offered after a new booking is saved. */
 export function confirmationMessage(appointment: Appointment): string {
-  const { service, date, time, endTime, durationMinutes } = appointment;
+  const { service, date, time, endTime, durationMinutes, lashStyle } = appointment;
   const day = parseIsoDate(date);
   const when = isNaN(day.getTime())
     ? date
@@ -64,7 +65,8 @@ export function confirmationMessage(appointment: Appointment): string {
     '🐈 麻煩再確認一下以下時間及注意事項喔 🐈‍⬛',
     '',
     `𝗗𝗮𝘁𝗲 & 𝗧𝗶𝗺𝗲：${when}${range}`,
-    `𝗦𝗲𝗿𝘃𝗶𝗰𝗲：${service}`,
+    // 嫁接睫毛 and 角蛋白 are different treatments, so the customer can check which was booked
+    `𝗦𝗲𝗿𝘃𝗶𝗰𝗲：${service}${usesLashStyle(service) ? `（${toLashStyle(lashStyle)}）` : ''}`,
     durationMinutes ? `𝗗𝘂𝗿𝗮𝘁𝗶𝗼𝗻：約 ${formatDuration(durationMinutes)}` : null,
     '',
     '𝗟𝗼𝗰𝗮𝘁𝗶𝗼𝗻 📍（預約前一天會有提示🔔）',

@@ -105,7 +105,7 @@ function localAppointment(id: string, input: UpdateAppointmentInput, before?: Ap
       ? before.phone
       : undefined;
   const isSpecial = input.service === '特別事項';
-  const { quotesByPath, ...fields } = input;
+  const { quotesByPath, markOnly: _markOnly, ...fields } = input;
   // The booking as cached now: its photos may have changed since `before` was opened
   const current = before && (findCachedAppointment(before.id) ?? before);
   return {
@@ -186,10 +186,14 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         const { repeated, ...saved } = await retryOnce(() =>
           updateAppointment(realId, input, writeId)
         );
-        // A resend already saved answers with the sheet's row as it is now: take
-        // it whole, so fields cleared since (left out of it) stay cleared
-        const base = repeated ? {} : local;
-        settleAppointment(id, { ...base, ...saved, id: realId, phone: saved.phone || local.phone });
+        // A resend already saved, or a No show / 保留訂金 mark, answers with the
+        // sheet's row as it is now: take it whole, so fields cleared since (left
+        // out of it) stay cleared and an older cached copy isn't kept
+        const base = repeated || input.markOnly ? {} : local;
+        // A mark's row names the customer as the sheet has it now, maybe another one
+        // without a phone: none, rather than the old customer's
+        const phone = saved.phone || (input.markOnly ? undefined : local.phone);
+        settleAppointment(id, { ...base, ...saved, id: realId, phone });
       } catch (e) {
         if (e instanceof AuthError) throw e;
         settleAppointment(id, { ...before, id });
@@ -379,12 +383,13 @@ function inputAsIs(apt: Appointment): UpdateAppointmentInput {
     complexDesign: apt.complexDesign as UpdateAppointmentInput['complexDesign'],
     removal: apt.removal,
     extension: apt.extension as UpdateAppointmentInput['extension'],
+    lashStyle: apt.lashStyle as UpdateAppointmentInput['lashStyle'],
   };
 }
 
 /** Change only a booking's 狀態 (e.g. No show from a long-press menu). */
 export function saveAppointmentStatus(apt: Appointment, status: AppointmentStatus): void {
-  saveAppointment({ ...inputAsIs(apt), status }, apt);
+  saveAppointment({ ...inputAsIs(apt), status, markOnly: true }, apt);
 }
 
 /**
@@ -392,5 +397,5 @@ export function saveAppointmentStatus(apt: Appointment, status: AppointmentStatu
  * for their next booking. Only 訂金處理 changes; 狀態 is left as it is.
  */
 export function saveKeepDeposit(apt: Appointment, keepDeposit: boolean): Appointment {
-  return saveAppointment({ ...inputAsIs(apt), keepDeposit }, apt);
+  return saveAppointment({ ...inputAsIs(apt), keepDeposit, markOnly: true }, apt);
 }
