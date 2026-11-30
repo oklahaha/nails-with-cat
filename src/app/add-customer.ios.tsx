@@ -10,19 +10,20 @@ import {
   useNativeState,
 } from '@expo/ui/swift-ui';
 import {
-  font,
   foregroundStyle,
   scrollDismissesKeyboard,
 } from '@expo/ui/swift-ui/modifiers';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { SourcePicker } from '@/components/swiftui/SourcePicker';
 import { SwiftModal } from '@/components/swiftui/SwiftModal';
 import { colors } from '@/constants/theme';
 import { saveCustomer } from '@/hooks/customerWrites';
 import { findCachedCustomer } from '@/hooks/useCustomers';
 import { showAlert } from '@/utils/alert';
+import { customerInputErrors } from '@/utils/customerEdit';
 
 type Field = 'name' | 'phone';
 
@@ -38,16 +39,12 @@ export default function AddCustomerScreen() {
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [source, setSource] = useState('');
 
-  const validate = (): Partial<Record<Field, string>> => {
-    const next: Partial<Record<Field, string>> = {};
-    const trimmed = nameText.get().trim();
-    if (!trimmed) next.name = '請輸入顧客姓名';
-    else if (findCachedCustomer({ name: trimmed })) next.name = `已有同名顧客：${trimmed}`;
-    const phone = phoneText.get();
-    const digits = phone.replace(/[^\d]/g, '');
-    if (phone.trim() && digits.length < 8) next.phone = '電話號碼最少 8 位數字';
-    return next;
-  };
+  const validate = (): Partial<Record<Field, string>> =>
+    customerInputErrors(
+      nameText.get(),
+      phoneText.get(),
+      (typed) => findCachedCustomer({ name: typed }) != null
+    );
 
   const handleSubmit = () => {
     const found = validate();
@@ -90,7 +87,7 @@ export default function AddCustomerScreen() {
             }
           />
           {errors.name ? (
-            <Text modifiers={[font({ size: 13 }), foregroundStyle(colors.danger)]}>{errors.name}</Text>
+            <Text modifiers={[scaledFont(13), foregroundStyle(colors.danger)]}>{errors.name}</Text>
           ) : null}
 
           <TextField
@@ -106,11 +103,11 @@ export default function AddCustomerScreen() {
             }
           />
           {errors.phone ? (
-            <Text modifiers={[font({ size: 13 }), foregroundStyle(colors.danger)]}>{errors.phone}</Text>
+            <Text modifiers={[scaledFont(13), foregroundStyle(colors.danger)]}>{errors.phone}</Text>
           ) : (
             <Text
               modifiers={[
-                font({ size: 12 }),
+                scaledFont(12),
                 foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
               ]}
             >

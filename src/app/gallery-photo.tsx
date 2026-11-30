@@ -29,16 +29,18 @@ export default function GalleryPhotoScreen() {
     () => galleryItems(appointments, params.filter ?? 'all', params.query ?? ''),
     [appointments, params.filter, params.query]
   );
-  const [selected, setSelected] = useState(params.start ?? '');
   const [startIndex] = useState(() =>
     Math.max(items.findIndex((item) => item.path === params.start), 0)
   );
+  // The page on screen, from the scroll offset: the list keeps its offset when items
+  // change, and web sends no momentum events
+  const [page, setPage] = useState(startIndex);
 
   useEffect(() => {
     if (items.length === 0) close();
   }, [items.length]);
 
-  const index = Math.max(items.findIndex((item) => item.path === selected), 0);
+  const index = Math.min(page, items.length - 1);
   const current = items[index];
   if (!current) return null;
 
@@ -54,10 +56,8 @@ export default function GalleryPhotoScreen() {
         initialScrollIndex={startIndex}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         windowSize={3}
-        onMomentumScrollEnd={(e) => {
-          const item = items[Math.round(e.nativeEvent.contentOffset.x / width)];
-          if (item) setSelected(item.path);
-        }}
+        scrollEventThrottle={16}
+        onScroll={(e) => setPage(Math.max(0, Math.round(e.nativeEvent.contentOffset.x / width)))}
         renderItem={({ item }) => <PhotoPage path={item.path} width={width} />}
       />
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, spacing.md) }]}>

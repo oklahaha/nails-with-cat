@@ -121,11 +121,12 @@ export default function StatsScreen() {
   const previous = index > 0 && index < months.length - 1 ? monthly[index - 1] : undefined;
   const isThisMonth = index === months.length - 1;
 
-  const openCustomer = (name: string) => {
-    const customer = customers.find((c) => c.name === name);
+  // An analysis row knows its 顧客ID; a row built from bookings has only the name
+  const openCustomer = (name: string, id?: string) => {
+    const key = id || customers.find((c) => c.name === name)?.id;
     router.push({
       pathname: '/customer-details',
-      params: customer?.id ? { id: customer.id, name } : { name },
+      params: key ? { id: key, name } : { name },
     });
   };
 
@@ -249,12 +250,12 @@ export default function StatsScreen() {
                 {(showAllLapsed ? insights.atRisk : insights.atRisk.slice(0, LIST_LIMIT)).map(
                   (c, i) => (
                     <CustomerRow
-                      key={c.customerId}
+                      key={c.customerId || c.name}
                       customer={c}
                       detail={`${c.segment} · 上次 ${formatDay(c.lastVisit)} · 回來機率 ${formatPercent(c.pReturn60d)}`}
                       value={`${daysBetween(c.lastVisit, today)} 日`}
                       divider={i > 0}
-                      onPress={() => openCustomer(c.name)}
+                      onPress={() => openCustomer(c.name, c.customerId)}
                       showWhatsApp
                     />
                   )
@@ -278,12 +279,12 @@ export default function StatsScreen() {
             {insights.dueSoon.length > 0 ? (
               insights.dueSoon.slice(0, LIST_LIMIT).map((c, i) => (
                 <CustomerRow
-                  key={c.customerId}
+                  key={c.customerId || c.name}
                   customer={c}
                   detail={`上次 ${formatDay(c.lastVisit)} · 共 ${c.visits} 次`}
                   value={formatDay(c.expectedNextVisit ?? '')}
                   divider={i > 0}
-                  onPress={() => openCustomer(c.name)}
+                  onPress={() => openCustomer(c.name, c.customerId)}
                   showWhatsApp
                 />
               ))

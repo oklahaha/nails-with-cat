@@ -39,13 +39,16 @@ export default function AppointmentPhotoScreen() {
   const live = useLiveAppointment(params.id);
   const [opened] = useState<string[]>(() => JSON.parse(params.paths ?? '[]') as string[]);
   const paths = live ? photosOf(live, params.kind) : opened;
-  const [selected, setSelected] = useState(params.start ?? paths[0]);
+  const [startIndex] = useState(() => Math.max(paths.indexOf(params.start ?? ''), 0));
+  // The page on screen, from the scroll offset: after a removal the list keeps its
+  // offset and shows the next photo there, and web sends no momentum events
+  const [index, setIndex] = useState(startIndex);
 
   useEffect(() => {
     if (paths.length === 0) close();
   }, [paths.length]);
 
-  const current = paths.includes(selected) ? selected : paths[0];
+  const current = paths[Math.min(index, paths.length - 1)];
 
   const confirmRemove = () => {
     if (!live || !current) return;
@@ -68,12 +71,10 @@ export default function AppointmentPhotoScreen() {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         keyExtractor={(path) => path}
-        initialScrollIndex={Math.max(paths.indexOf(params.start ?? ''), 0)}
+        initialScrollIndex={startIndex}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-        onMomentumScrollEnd={(e) => {
-          const path = paths[Math.round(e.nativeEvent.contentOffset.x / width)];
-          if (path) setSelected(path);
-        }}
+        scrollEventThrottle={16}
+        onScroll={(e) => setIndex(Math.max(0, Math.round(e.nativeEvent.contentOffset.x / width)))}
         renderItem={({ item }) => <PhotoPage path={item} width={width} />}
       />
       {live ? (

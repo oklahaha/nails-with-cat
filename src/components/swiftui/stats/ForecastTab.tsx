@@ -2,6 +2,7 @@
 import { Chart, HStack, LabeledContent, Section, Text, VStack } from '@expo/ui/swift-ui';
 import { accessibilityLabel, font, frame, monospacedDigit } from '@expo/ui/swift-ui/modifiers';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { colors, tint } from '@/constants/theme';
 import type { ForecastWeek } from '@/types/customerAnalytics';
 import { forecastSegments, nextForecastWeek } from '@/utils/customerAnalytics';
@@ -40,7 +41,7 @@ export function ForecastTab({ forecast, today, recentAverage, updatedAt }: Props
             <Text modifiers={[font({ size: 36, weight: 'bold' }), monospacedDigit()]}>
               {Math.round(next.bookings)} 個預約
             </Text>
-            <Text modifiers={[font({ size: 13 }), SECONDARY]}>
+            <Text modifiers={[scaledFont(13), SECONDARY]}>
               大概 {Math.round(next.bookingsLow)}–{Math.round(next.bookingsHigh)} 個
               {next.daysOff > 0 ? ` · 已知休息 ${next.daysOff} 日` : ''}
             </Text>

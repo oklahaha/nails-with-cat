@@ -14,6 +14,7 @@ import {
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { GOOGLE_SIGN_IN_CONFIGURED, useGoogleSignIn } from '@/auth/useGoogleSignIn';
 import { glassProminentButton } from '@/components/swiftui/glass';
 import { SwiftHost } from '@/components/swiftui/SwiftHost';
@@ -48,7 +49,7 @@ function SignIn() {
         <Text modifiers={[font({ size: 28, weight: 'bold' })]}>預約時間表</Text>
         <Text
           modifiers={[
-            font({ size: 15 }),
+            scaledFont(15),
             foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
             multilineTextAlignment('center'),
           ]}

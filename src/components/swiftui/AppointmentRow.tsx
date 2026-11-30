@@ -18,7 +18,6 @@ import {
 import {
   buttonStyle,
   contentShape,
-  font,
   foregroundStyle,
   frame,
   monospacedDigit,
@@ -27,6 +26,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 import { memo } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { serviceColor } from '@/constants/services';
 import { NO_SHOW, type Appointment } from '@/types/appointment';
 import {
@@ -59,11 +59,12 @@ function DateColumn({ date }: { date: string }) {
       ? `星期${WEEKDAY_LABELS[d.getDay()]}`
       : `${d.getFullYear()}年`;
   return (
-    <VStack spacing={2} alignment="leading" modifiers={[frame({ width: 64, alignment: 'leading' })]}>
-      <Text modifiers={[font({ size: 16, weight: 'bold' }), monospacedDigit()]}>
+    // A minimum, not a fixed width: the date grows with Dynamic Type
+    <VStack spacing={2} alignment="leading" modifiers={[frame({ minWidth: 64, alignment: 'leading' })]}>
+      <Text modifiers={[scaledFont(16, 'bold'), monospacedDigit()]}>
         {`${d.getMonth() + 1}月${d.getDate()}日`}
       </Text>
-      <Text modifiers={[font({ size: 13 }), tertiary]}>{sub}</Text>
+      <Text modifiers={[scaledFont(13), tertiary]}>{sub}</Text>
     </VStack>
   );
 }
@@ -105,9 +106,9 @@ export const AppointmentRow = memo(function AppointmentRow({
             <DateColumn date={appointment.date} />
           ) : (
             <VStack spacing={2} alignment="leading" modifiers={[padding({ trailing: 4 })]}>
-              <Text modifiers={[font({ size: 16, weight: 'bold' })]}>{appointment.time}</Text>
+              <Text modifiers={[scaledFont(16, 'bold')]}>{appointment.time}</Text>
               {hasEnd ? (
-                <Text modifiers={[font({ size: 13 }), tertiary]}>{appointment.endTime}</Text>
+                <Text modifiers={[scaledFont(13), tertiary]}>{appointment.endTime}</Text>
               ) : null}
             </VStack>
           )}
@@ -115,29 +116,29 @@ export const AppointmentRow = memo(function AppointmentRow({
           <VStack spacing={3} alignment="leading">
             {inCustomerHistory ? (
               <Text
-                modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(color)]}
+                modifiers={[scaledFont(17, 'semibold'), foregroundStyle(color)]}
               >
                 {appointment.service}
               </Text>
             ) : (
-              <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>{title}</Text>
+              <Text modifiers={[scaledFont(17, 'semibold')]}>{title}</Text>
             )}
             {inCustomerHistory ? (
               meta ? (
-                <Text modifiers={[font({ size: 14 }), monospacedDigit(), secondary]}>{meta}</Text>
+                <Text modifiers={[scaledFont(14), monospacedDigit(), secondary]}>{meta}</Text>
               ) : null
             ) : (
               <HStack spacing={4}>
-                <Text modifiers={[font({ size: 14, weight: 'semibold' }), foregroundStyle(color)]}>
+                <Text modifiers={[scaledFont(14, 'semibold'), foregroundStyle(color)]}>
                   {appointment.service}
                 </Text>
                 {meta ? (
-                  <Text modifiers={[font({ size: 14 }), secondary]}>· {meta}</Text>
+                  <Text modifiers={[scaledFont(14), secondary]}>· {meta}</Text>
                 ) : null}
               </HStack>
             )}
             {appointment.notes && appointment.notes !== title ? (
-              <Text modifiers={[font({ size: 13 }), secondary]}>{appointment.notes}</Text>
+              <Text modifiers={[scaledFont(13), secondary]}>{appointment.notes}</Text>
             ) : null}
           </VStack>
           <Spacer />

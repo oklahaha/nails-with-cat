@@ -17,8 +17,10 @@ import { Platform } from 'react-native';
 import {
   defaultDurationFor,
   defaultPriceFor,
+  editFollows,
   nailExtrasOf,
   NO_NAIL_EXTRAS,
+  openedEdit,
   showsNailExtras,
   toComplexDesign,
   toExtension,
@@ -45,7 +47,7 @@ import { useCustomers } from '@/hooks/useCustomers';
 import { holdWhatsAppConfirmation, offerWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
 import type { Appointment, ServiceType, UpdateAppointmentInput } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
-import { addDays, formatShortDate, minutesToTime, timeToMinutes } from '@/utils/dates';
+import { addDays, formatShortDate, isTime, minutesToTime, timeToMinutes } from '@/utils/dates';
 import { photosOf } from '@/utils/appointmentPhotos';
 import { previousKeptDeposit } from '@/utils/keptDeposit';
 import { firstQuote, parseQuotes } from '@/utils/quotes';
@@ -61,7 +63,6 @@ export type FormText = { customerName: string; notes: string; price: string };
 const SPECIAL: ServiceType = '特別事項';
 /** The form's text left out, to compare the other booking details. */
 const BLANK_TEXT: FormText = { customerName: '', notes: '', price: '' };
-const HHMM = /^\d{2}:\d{2}$/;
 /** Customer suggestions shown under the name field. */
 const MAX_SUGGESTIONS = 5;
 
@@ -119,11 +120,18 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   // uploads picks straight away, as the details do, and removes in the viewer
   const referenceDrafts = useDraftPhotos('reference');
   const live = useLiveAppointment(editing?.id) ?? editing;
-  // One the other phone changed shows here, so saving doesn't write the old one back
-  // A style left from before the booking became another service doesn't count
-  const lashStyle =
-    pickedLashStyle ??
-    toLashStyle(live && usesLashStyle(live.service) ? live.lashStyle : undefined);
+  // As the edit opened, not as `editing` is now: the iOS details pass the live booking
+  const [opened] = useState(() => editing && openedEdit(editing));
+  // The other phone's 收費 and 眼睫毛款式 while it hasn't changed the service or add-ons
+  // the edit opened with, so saving doesn't write the old ones back over them
+  const follows = editFollows(live, opened);
+  const isSpecial = service === SPECIAL;
+  const showNailExtras = showsNailExtras(service, handOrFoot);
+  // Hidden add-ons are saved cleared, so a booking switched to 腳 drops them
+  const appliedNailExtras = showNailExtras
+    ? { complexDesign, extension, ...nailExtras }
+    : NO_NAIL_EXTRAS;
+  const lashStyle = pickedLashStyle ?? toLashStyle(follows.lashStyle);
   // Tapping the style already shown isn't a pick: it would reprice an edit's 收費
   const setLashStyle = (next: LashStyle) => {
     if (next !== lashStyle) setPickedLashStyle(next);
@@ -194,15 +202,9 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const dayBookingsNow = () =>
     cachedAppointments({ from: date, to: date })?.filter((apt) => apt.id !== editing?.id);
 
-  const isSpecial = service === SPECIAL;
-  const showNailExtras = showsNailExtras(service, handOrFoot);
   // Only 整甲 and 整甲 + 眼睫毛 take 參考作品 and 報價
   const showReference = usesNailExtras(service);
   const showLashStyle = usesLashStyle(service);
-  // Hidden add-ons are saved cleared, so a booking switched to 腳 drops them
-  const appliedNailExtras = showNailExtras
-    ? { complexDesign, extension, ...nailExtras }
-    : NO_NAIL_EXTRAS;
 
   // 補眼睫毛 / 補甲: once a known customer is picked, 收費 follows their last set
   const topUp = topUpRuleFor(service);
@@ -256,14 +258,15 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   /**
    * What 收費 shows until typed by hand: the rules' price, or while an edit
    * keeps the sheet's, the live booking's, so one changed on the other phone
-   * isn't saved back over with the value the form opened with.
+   * isn't saved back over with the value the form opened with; but the one
+   * the form opened with once the live booking's service or add-ons differ.
    */
-  const autoPrice = keepSheetPrice ? live?.price : rulePrice;
+  const autoPrice = keepSheetPrice ? follows.price : rulePrice;
   /** Whether the screen should show autoPrice in 收費 (when it's defined). */
   const followAutoPrice = !priceEdited;
 
-  const validTime = HHMM.test(time);
-  const validEndTime = HHMM.test(endTimeInput);
+  const validTime = isTime(time);
+  const validEndTime = isTime(endTimeInput);
   // 特別事項: Duration = End Time − 時間 (none when they're equal)
   const specialDuration =
     validTime && validEndTime ? timeToMinutes(endTimeInput) - timeToMinutes(time) : undefined;
@@ -276,7 +279,9 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
       ? specialDuration
       : undefined
     : service
-      ? defaultDurationFor(service, { handOrFoot, lashStyle, ...appliedNailExtras })
+      ? (defaultDurationFor(service, { handOrFoot, lashStyle, ...appliedNailExtras }) ??
+        // An old row's 活動 the rules don't know keeps its own length
+        (live?.service === service ? live.durationMinutes : undefined))
       : undefined;
   const endTime = validTime && duration ? minutesToTime(timeToMinutes(time) + duration) : null;
   // Shown as soon as 完結 is before 開始, not only on save
@@ -359,6 +364,8 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
         }
       : {
           customerName: text.customerName,
+          // So the script finds them even if renamed since this phone's list loaded
+          customerId: customers.find((c) => c.name === text.customerName.trim())?.id || undefined,
           date,
           time,
           service: chosen,
@@ -380,11 +387,15 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
           deposit: usesDeposit(chosen) ? deposit : undefined,
           ...(usesNailExtras(chosen) ? appliedNailExtras : {}),
         };
-    // Always sent, blank for other services (clearing a style left from before), so
-    // only an app from before 眼睫毛款式 sends none: the script guards 角蛋白 from those
+    // Always sent, blank for other services, clearing a style left from before
     const withStyle = { ...input, lashStyle: usesLashStyle(chosen) ? lashStyle : ('' as const) };
     return editing
-      ? { ...withStyle, status: isSpecial ? '' : status, customerNameBefore: openedCustomerName }
+      ? {
+          ...withStyle,
+          // A 特別事項 turned into a booking has no 狀態 yet: 預約, as the iOS picker shows
+          status: isSpecial ? '' : status || '預約',
+          customerNameBefore: openedCustomerName,
+        }
       : withStyle;
   };
 
@@ -442,6 +453,11 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
    * background) and pass the booking as it will be saved to `onSaved`.
    */
   const submit = (readText: () => FormText, onSaved: (saved: Appointment) => void) => {
+    // Photos still being shrunk would land in a closed form, never uploaded
+    if (!editing && referencePhotos.adding) {
+      showAlert('相片處理中', '請等相片加入後再儲存。');
+      return;
+    }
     const failed = (text: FormText) => {
       const found = validate(text);
       setErrors(found);

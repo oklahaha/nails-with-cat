@@ -37,7 +37,7 @@ import { colors, radius, spacing } from '@/constants/theme';
 import { useNow } from '@/hooks/useNow';
 import type { Appointment } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
-import { isSameMonth, monthGrid, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { isSameMonth, monthGrid, studioTime, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
 
 import { Hairline } from './Hairline';
 
@@ -61,7 +61,7 @@ type Props = {
 export function MonthView({ anchor, byDate, onPressDay, height, loading = false }: Props) {
   const weeks = monthGrid(anchor);
   // Moves the today marker on at midnight while the screen stays open
-  const today = toIsoDate(useNow());
+  const today = toIsoDate(studioTime(useNow()));
 
   const legendRows = chunk(servicesInMonth(weeks, anchor, byDate), LEGEND_PER_ROW);
   const chipsPerWeek = weeks.map((week) =>

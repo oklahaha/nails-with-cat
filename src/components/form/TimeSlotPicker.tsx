@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { colors, radius, spacing, type } from '@/constants/theme';
 import type { Appointment } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
-import { minutesToTime, timeToMinutes } from '@/utils/dates';
+import { isTime, minutesToTime, timeToMinutes } from '@/utils/dates';
 import { bookingSpan } from '@/utils/overlap';
 
 const FIRST_SLOT = 9 * 60;
@@ -57,7 +57,7 @@ export function TimeSlotPicker({
     return bookings.filter((_, i) => start < spans[i][1] && spans[i][0] < end);
   };
 
-  const selectedClash = /^\d{2}:\d{2}$/.test(value) ? clashesWith(value) : [];
+  const selectedClash = isTime(value) ? clashesWith(value) : [];
   const slots = minTime ? SLOTS.filter((slot) => slot >= minTime) : SLOTS;
 
   return (

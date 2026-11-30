@@ -154,11 +154,12 @@ export default function StatsScreen() {
       ? 'overview'
       : pickedTab;
 
-  const openCustomer = (name: string) => {
-    const customer = customers.find((c) => c.name === name);
+  // An analysis row knows its 顧客ID; a row built from bookings has only the name
+  const openCustomer = (name: string, id?: string) => {
+    const key = id || customers.find((c) => c.name === name)?.id;
     router.push({
       pathname: '/customer-details',
-      params: customer?.id ? { id: customer.id, name } : { name },
+      params: key ? { id: key, name } : { name },
     });
   };
 

@@ -256,6 +256,68 @@ export const NO_NAIL_EXTRAS = {
   removal: false,
 } as const;
 
+/** What a booking's default 收費 and Duration follow, besides 眼睫毛款式: service, 手/腳 and add-ons as applied. */
+export type PricedChoices = {
+  service: string;
+  handOrFoot: string;
+  complexDesign: string;
+  extension: string;
+} & NailExtras;
+
+/** A saved booking's choices as the forms apply them: no add-ons where they don't show (腳). */
+export function pricedChoicesOf(
+  apt: { service: string; handOrFoot?: string; complexDesign?: string; extension?: string | boolean } & Partial<NailExtras>
+): PricedChoices {
+  const handOrFoot = apt.handOrFoot ?? '';
+  const extras = showsNailExtras(apt.service, handOrFoot)
+    ? {
+        complexDesign: toComplexDesign(apt.complexDesign),
+        extension: toExtension(apt.extension),
+        ...nailExtrasOf(apt),
+      }
+    : NO_NAIL_EXTRAS;
+  return { service: apt.service, handOrFoot, ...extras };
+}
+
+export function samePricedChoices(a: PricedChoices, b: PricedChoices): boolean {
+  return (
+    a.service === b.service &&
+    a.handOrFoot === b.handOrFoot &&
+    a.complexDesign === b.complexDesign &&
+    a.extension === b.extension &&
+    NAIL_EXTRAS.every(({ key }) => a[key] === b[key])
+  );
+}
+
+type PricedBooking = Parameters<typeof pricedChoicesOf>[0] & { price?: number; lashStyle?: string };
+
+/** What an edit opened with: the choices its 收費 and 眼睫毛款式 were for. */
+export type OpenedEdit = { choices: PricedChoices; price?: number; lashStyle?: string };
+
+export function openedEdit(apt: PricedBooking): OpenedEdit {
+  return {
+    choices: pricedChoicesOf(apt),
+    price: apt.price,
+    lashStyle: usesLashStyle(apt.service) ? apt.lashStyle : undefined,
+  };
+}
+
+/**
+ * The 收費 and 眼睫毛款式 an edit shows until they're typed or picked: the other
+ * phone's (`live`) while it hasn't changed the service, 手/腳 or add-ons the edit
+ * opened with, else the ones the edit opened with, so neither is saved beside
+ * add-ons it wasn't for. The form's own changes don't come into it.
+ */
+export function editFollows(
+  live: PricedBooking | undefined,
+  opened: OpenedEdit | undefined
+): { price?: number; lashStyle?: string } {
+  if (live && opened && samePricedChoices(pricedChoicesOf(live), opened.choices)) {
+    return { price: live.price, lashStyle: usesLashStyle(live.service) ? live.lashStyle : undefined };
+  }
+  return { price: opened?.price, lashStyle: opened?.lashStyle };
+}
+
 /** Like defaultDurationFor: a 整甲 for 腳 has its own price, and add-ons add theirs. */
 export function defaultPriceFor(service: ServiceType, choices?: ServiceChoices): number | undefined {
   const found = SERVICES.find((s) => s.name === service);

@@ -35,7 +35,6 @@ import {
   datePickerStyle,
   environment,
   fixedSize,
-  font,
   foregroundStyle,
   frame,
   keyboardType,
@@ -66,6 +65,7 @@ import {
   serviceColor,
   type HandOrFoot,
 } from '@/constants/services';
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { colors } from '@/constants/theme';
 import { useAppointmentForm, type FormField } from '@/hooks/useAppointmentForm';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
@@ -366,7 +366,7 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
                         {c.phone ? (
                           <Text
                             modifiers={[
-                              font({ size: 12 }),
+                              scaledFont(12),
                               foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                             ]}
                           >
@@ -415,7 +415,7 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
                   <Popover.Content>
                     {calendarShowsTime ? (
                       <VStack spacing={0} modifiers={[padding({ top: 12 })]}>
-                        <Text modifiers={[font({ weight: 'semibold' })]}>開始時間</Text>
+                        <Text modifiers={[scaledFont(17, 'semibold')]}>開始時間</Text>
                         {timeWheel}
                       </VStack>
                     ) : (
@@ -493,13 +493,13 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
                   <Label
                     title={`與 ${clashes.length} 個預約時間重疊`}
                     systemImage="exclamationmark.triangle.fill"
-                    modifiers={[font({ size: 14, weight: 'semibold' }), foregroundStyle(colors.danger)]}
+                    modifiers={[scaledFont(14, 'semibold'), foregroundStyle(colors.danger)]}
                   />
                   {clashes.map((apt) => (
                     <Text
                       key={apt.id}
                       modifiers={[
-                        font({ size: 13 }),
+                        scaledFont(13),
                         foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                       ]}
                     >
@@ -645,7 +645,7 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
                     />
                   ) : null}
                   {usesDeposit(service) && keptDepositHint ? (
-                    <Text modifiers={[font({ size: 13 }), foregroundStyle(colors.accent)]}>
+                    <Text modifiers={[scaledFont(13), foregroundStyle(colors.accent)]}>
                       {keptDepositHint}
                     </Text>
                   ) : null}
@@ -765,7 +765,7 @@ function ErrorMessage({ message, failedSaves }: { message?: string; failedSaves:
   return message ? (
     <Text
       modifiers={[
-        font({ size: 13 }),
+        scaledFont(13),
         foregroundStyle(colors.danger),
         offset({ x: shakeX }),
         animation(Animation.linear({ duration: SHAKE_STEP_MS / 1000 }), shakeX),

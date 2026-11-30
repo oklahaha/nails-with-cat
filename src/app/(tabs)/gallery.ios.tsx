@@ -28,7 +28,6 @@ import {
   background,
   buttonStyle,
   clipped,
-  font,
   foregroundStyle,
   frame,
   navigationTitle,
@@ -43,13 +42,14 @@ import { router } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { SwiftHost } from '@/components/swiftui/SwiftHost';
 import { useHideTabBarOnScrollModifiers } from '@/components/swiftui/hideTabBarOnScroll';
 import { GallerySkeleton } from '@/components/swiftui/SwiftSkeleton';
 import { SwiftStateView } from '@/components/swiftui/SwiftStateView';
 import { colors } from '@/constants/theme';
 import { useFinishedPhotoAppointments } from '@/hooks/useAppointments';
-import { usePhotoUri } from '@/hooks/usePhotoUri';
+import { retryFailedPhotos, usePhotoUri } from '@/hooks/usePhotoUri';
 import { formatMonthTitle } from '@/utils/dates';
 import {
   GALLERY_FILTERS,
@@ -110,7 +110,10 @@ export default function GalleryScreen() {
         <ScrollView
           modifiers={[
             navigationTitle('作品'),
-            refreshable(() => reload()),
+            refreshable(() => {
+              retryFailedPhotos();
+              return reload();
+            }),
             ...hideTabBarOnScroll,
             search,
           ]}
@@ -151,10 +154,10 @@ export default function GalleryScreen() {
 function MonthHeader({ month, count }: { month: string; count: number }) {
   return (
     <HStack modifiers={[padding({ horizontal: 16, top: 14, bottom: 6 })]}>
-      <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>{formatMonthTitle(month)}</Text>
+      <Text modifiers={[scaledFont(17, 'semibold')]}>{formatMonthTitle(month)}</Text>
       <Spacer />
       <Text
-        modifiers={[font({ size: 13 }), foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}
+        modifiers={[scaledFont(13), foregroundStyle({ type: 'hierarchical', style: 'secondary' })]}
       >
         {`${count} 張`}
       </Text>
@@ -217,13 +220,13 @@ function Empty({ filtered }: { filtered: boolean }) {
   return (
     <VStack spacing={8} modifiers={[frame({ maxWidth: Infinity }), padding({ all: 32 })]}>
       <Image systemName="photo.on.rectangle" size={36} color={colors.textTertiary} />
-      <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>
+      <Text modifiers={[scaledFont(17, 'semibold')]}>
         {filtered ? '沒有符合的作品' : '未有完成作品'}
       </Text>
       {filtered ? null : (
         <Text
           modifiers={[
-            font({ size: 14 }),
+            scaledFont(14),
             foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
           ]}
         >

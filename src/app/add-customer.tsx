@@ -21,6 +21,7 @@ import { SourceChips } from '@/components/SourceChips';
 import { saveCustomer } from '@/hooks/customerWrites';
 import { findCachedCustomer } from '@/hooks/useCustomers';
 import { showAlert } from '@/utils/alert';
+import { customerInputErrors } from '@/utils/customerEdit';
 
 type Field = 'name' | 'phone';
 
@@ -39,15 +40,8 @@ export default function AddCustomerScreen() {
   const [source, setSource] = useState('');
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
 
-  const validate = (): Partial<Record<Field, string>> => {
-    const next: Partial<Record<Field, string>> = {};
-    const trimmed = name.trim();
-    if (!trimmed) next.name = '請輸入顧客姓名';
-    else if (findCachedCustomer({ name: trimmed })) next.name = `已有同名顧客：${trimmed}`;
-    const digits = phone.replace(/[^\d]/g, '');
-    if (phone.trim() && digits.length < 8) next.phone = '電話號碼最少 8 位數字';
-    return next;
-  };
+  const validate = (): Partial<Record<Field, string>> =>
+    customerInputErrors(name, phone, (typed) => findCachedCustomer({ name: typed }) != null);
 
   const handleSubmit = () => {
     const found = validate();

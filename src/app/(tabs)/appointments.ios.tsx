@@ -15,7 +15,6 @@ import {
 import {
   buttonStyle,
   contentShape,
-  font,
   foregroundStyle,
   listStyle,
   navigationTitle,
@@ -25,6 +24,7 @@ import {
 import { router } from 'expo-router';
 import { useMemo } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { AppointmentRow } from '@/components/swiftui/AppointmentRow';
 import { SwiftFab } from '@/components/swiftui/SwiftFab';
 import { SwiftHost } from '@/components/swiftui/SwiftHost';
@@ -96,7 +96,7 @@ export default function AppointmentsScreen() {
                   footer={
                     <Text
                       modifiers={[
-                        font({ size: 12 }),
+                        scaledFont(12),
                         foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                       ]}
                     >
@@ -119,7 +119,7 @@ export default function AppointmentsScreen() {
                   modifiers={[buttonStyle('plain')]}
                 >
                   <HStack modifiers={[contentShape(shapes.rectangle())]}>
-                    <Text modifiers={[font({ weight: 'semibold' })]}>新增預約</Text>
+                    <Text modifiers={[scaledFont(17, 'semibold')]}>新增預約</Text>
                     <Spacer />
                   </HStack>
                 </Button>

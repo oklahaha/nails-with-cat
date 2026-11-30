@@ -17,8 +17,12 @@ export function useAddPhotos(
 ) {
   /** While picked photos are being shrunk, which takes a moment. */
   const [adding, setAdding] = useState(false);
+  // iOS's menu stays tappable meanwhile: a second pick would get the same room and pass MAX_PHOTOS
+  const picking = useRef(false);
 
   const add = async (source: PhotoSource) => {
+    if (picking.current) return;
+    picking.current = true;
     setAdding(true);
     try {
       const paths = await pickPhotos(kind, source, MAX_PHOTOS - existingCount);
@@ -26,6 +30,7 @@ export function useAddPhotos(
     } catch (e) {
       showAlert('未能加入相片', e instanceof Error ? e.message : '未知錯誤');
     } finally {
+      picking.current = false;
       setAdding(false);
     }
   };

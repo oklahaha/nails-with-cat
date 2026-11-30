@@ -19,6 +19,7 @@ import {
   monospacedDigit,
 } from '@expo/ui/swift-ui/modifiers';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { glassButton } from '@/components/swiftui/glass';
 import { serviceColor } from '@/constants/services';
 import { colors } from '@/constants/theme';
@@ -67,7 +68,7 @@ export function OverviewTab({ months, monthly, selected, onSelect, services, hea
             modifiers={[glassButton(), labelStyle('iconOnly'), disabled(index <= 0)]}
           />
           <Spacer />
-          <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>{formatMonth(selected)}</Text>
+          <Text modifiers={[scaledFont(17, 'semibold')]}>{formatMonth(selected)}</Text>
           <Spacer />
           <Button
             label="下個月"
@@ -77,13 +78,13 @@ export function OverviewTab({ months, monthly, selected, onSelect, services, hea
           />
         </HStack>
         <VStack spacing={2} alignment="leading" modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' })]}>
-          <Text modifiers={[font({ size: 13 }), SECONDARY]}>收入</Text>
+          <Text modifiers={[scaledFont(13), SECONDARY]}>收入</Text>
           <Text modifiers={[font({ size: 36, weight: 'bold' }), monospacedDigit()]}>
             {formatMoney(current.revenue)}
           </Text>
           {changeLabel(current.revenue, previous?.revenue)}
           {isThisMonth && current.upcomingRevenue > 0 ? (
-            <Text modifiers={[font({ size: 12 }), SECONDARY]}>
+            <Text modifiers={[scaledFont(12), SECONDARY]}>
               另有 {formatMoney(current.upcomingRevenue)} 已預約
             </Text>
           ) : null}
@@ -166,7 +167,7 @@ export function OverviewTab({ months, monthly, selected, onSelect, services, hea
                 <Text modifiers={[font({ size: 24, weight: 'bold' }), monospacedDigit()]}>
                   {totalBookings}
                 </Text>
-                <Text modifiers={[font({ size: 12 }), SECONDARY]}>預約</Text>
+                <Text modifiers={[scaledFont(12), SECONDARY]}>預約</Text>
               </VStack>
             </ZStack>
             {services.map((s) => (
@@ -203,7 +204,7 @@ export function OverviewTab({ months, monthly, selected, onSelect, services, hea
 function TrendChart({ title, data }: { title: string; data: { x: string; y: number }[] }) {
   return (
     <VStack spacing={6} alignment="leading">
-      <Text modifiers={[font({ size: 13 }), SECONDARY]}>{title}</Text>
+      <Text modifiers={[scaledFont(13), SECONDARY]}>{title}</Text>
       <Chart
         type="line"
         showGrid
@@ -223,7 +224,7 @@ function changeLabel(value: number, previous: number | undefined) {
   const pct = Math.round(((value - previous) / previous) * 100);
   const color = pct > 0 ? colors.success : pct < 0 ? colors.danger : colors.textSecondary;
   return (
-    <Text modifiers={[font({ size: 13 }), foregroundStyle(color)]}>
+    <Text modifiers={[scaledFont(13), foregroundStyle(color)]}>
       {pct > 0 ? '▲' : pct < 0 ? '▼' : '–'} {Math.abs(pct)}% 對上月
     </Text>
   );

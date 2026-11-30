@@ -24,12 +24,12 @@ import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { SourceChips } from '@/components/SourceChips';
 import { useCustomerAppointments } from '@/hooks/useAppointments';
 import { removeCustomer, saveCustomer } from '@/hooks/customerWrites';
-import { useLiveCustomer } from '@/hooks/useCustomers';
+import { findCachedCustomer, useLiveCustomer } from '@/hooks/useCustomers';
 import type { Customer } from '@/types/customer';
 import { showAlert } from '@/utils/alert';
 import { formatShortDate } from '@/utils/dates';
 import { instagramHandle, openInstagram } from '@/utils/instagram';
-import { editedCustomerInput } from '@/utils/customerEdit';
+import { customerEditErrors, editedCustomerInput } from '@/utils/customerEdit';
 import { formatPhone, localPhone } from '@/utils/phone';
 
 function close() {
@@ -52,6 +52,7 @@ export default function CustomerDetailsScreen() {
   // The customer as editing began: a reload may change `customer` meanwhile
   const [editBase, setEditBase] = useState<Customer>();
   const [nameError, setNameError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const history = useCustomerAppointments(
     customer ? { id: customer.id || undefined, name: customer.name } : undefined,
     customer
@@ -86,18 +87,23 @@ export default function CustomerDetailsScreen() {
     setSource(customer.source ?? '');
     setEditBase(customer);
     setNameError(null);
+    setPhoneError(null);
     setEditing(true);
   };
 
   const handleSave = () => {
-    if (!name.trim()) {
-      setNameError('請輸入顧客姓名');
-      return;
-    }
-    // Shows at once and is sent in the background; a failure is reported then
-    setCustomer(
-      saveCustomer(editedCustomerInput({ name, phone, source }, editBase ?? customer, customer), customer)
+    const base = editBase ?? customer;
+    const found = customerEditErrors(
+      { name, phone },
+      base,
+      customer,
+      (typed) => findCachedCustomer({ name: typed }) != null
     );
+    setNameError(found.name ?? null);
+    setPhoneError(found.phone ?? null);
+    if (found.name || found.phone) return;
+    // Shows at once and is sent in the background; a failure is reported then
+    setCustomer(saveCustomer(editedCustomerInput({ name, phone, source }, base, customer), customer));
     setEditing(false);
   };
 
@@ -159,13 +165,17 @@ export default function CustomerDetailsScreen() {
 
             <Text style={[styles.label, styles.labelSpaced]}>電話</Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, phoneError && styles.inputInvalid]}
               value={phone}
-              onChangeText={setPhone}
+              onChangeText={(text) => {
+                setPhone(text);
+                setPhoneError(null);
+              }}
               placeholder="例如 91234567"
               placeholderTextColor={colors.textTertiary}
               keyboardType="phone-pad"
             />
+            {phoneError ? <Text style={styles.error}>{phoneError}</Text> : null}
 
             <Text style={[styles.label, styles.labelSpaced]}>來源</Text>
             <SourceChips value={source} onChange={setSource} />

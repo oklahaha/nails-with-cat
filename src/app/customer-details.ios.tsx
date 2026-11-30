@@ -39,6 +39,7 @@ import {
 import { router, useLocalSearchParams, useSegments } from 'expo-router';
 import { useMemo, useState } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { AppointmentRow } from '@/components/swiftui/AppointmentRow';
 import { DeleteConfirmButton } from '@/components/swiftui/DeleteConfirmButton';
 import { InstagramButton } from '@/components/swiftui/InstagramButton';
@@ -50,14 +51,14 @@ import { colors } from '@/constants/theme';
 import { useCustomerAppointments } from '@/hooks/useAppointments';
 import { useCustomerAnalytics } from '@/hooks/useCustomerAnalytics';
 import { removeCustomer, saveCustomer } from '@/hooks/customerWrites';
-import { useLiveCustomer } from '@/hooks/useCustomers';
+import { findCachedCustomer, useLiveCustomer } from '@/hooks/useCustomers';
 import { NO_SHOW } from '@/types/appointment';
 import type { CustomerInsight } from '@/types/customerAnalytics';
 import { insightFor } from '@/utils/analysisSummary';
 import { formatPercent, hasFreshAnalytics, segmentDescription } from '@/utils/customerAnalytics';
 import { formatShortDate, todayIsoDate } from '@/utils/dates';
 import { instagramHandle, openInstagram } from '@/utils/instagram';
-import { editedCustomerInput } from '@/utils/customerEdit';
+import { customerEditErrors, editedCustomerInput } from '@/utils/customerEdit';
 import { formatPhone, localPhone } from '@/utils/phone';
 import { formatMoney } from '@/utils/stats';
 
@@ -84,6 +85,7 @@ export default function CustomerDetailsScreen() {
   const [nameDraft, setNameDraft] = useState(editFirst?.name ?? '');
   const phoneText = useNativeState(editFirst ? localPhone(editFirst.phone) : '');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [source, setSource] = useState(editFirst?.source ?? '');
   // The customer as editing began: a reload may change `customer` meanwhile
   const [editBase, setEditBase] = useState(editFirst);
@@ -114,6 +116,8 @@ export default function CustomerDetailsScreen() {
       past: pastList,
     };
   }, [historyAppointments, today]);
+  // Listed, but a No show isn't a visit
+  const visits = useMemo(() => past.filter((apt) => apt.status !== NO_SHOW), [past]);
   // Bookings marked 保留訂金, newest first
   const keptDeposits = useMemo(
     () => historyAppointments.filter((apt) => apt.keepDeposit),
@@ -150,14 +154,20 @@ export default function CustomerDetailsScreen() {
     setSource(customer.source ?? '');
     setEditBase(customer);
     setNameError(null);
+    setPhoneError(null);
     setEditing(true);
   };
 
   const handleSave = () => {
-    if (!nameText.get().trim()) {
-      setNameError('請輸入顧客姓名');
-      return;
-    }
+    const found = customerEditErrors(
+      { name: nameText.get(), phone: phoneText.get() },
+      editBase ?? customer,
+      customer,
+      (typed) => findCachedCustomer({ name: typed }) != null
+    );
+    setNameError(found.name ?? null);
+    setPhoneError(found.phone ?? null);
+    if (found.name || found.phone) return;
     // Shows at once and is sent in the background; a failure is reported then
     setCustomer(
       saveCustomer(
@@ -203,19 +213,22 @@ export default function CustomerDetailsScreen() {
               }}
             />
             {nameError ? (
-              <Text modifiers={[font({ size: 13 }), foregroundStyle(colors.danger)]}>{nameError}</Text>
+              <Text modifiers={[scaledFont(13), foregroundStyle(colors.danger)]}>{nameError}</Text>
             ) : null}
             {nameDraft.trim() !== customer.name ? (
               <Text
                 modifiers={[
-                  font({ size: 12 }),
+                  scaledFont(12),
                   foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                 ]}
               >
                 改名後，此顧客的預約記錄亦會一併更新。
               </Text>
             ) : null}
-            <TextField placeholder="電話" text={phoneText} />
+            <TextField placeholder="電話" text={phoneText} onTextChange={() => setPhoneError(null)} />
+            {phoneError ? (
+              <Text modifiers={[scaledFont(13), foregroundStyle(colors.danger)]}>{phoneError}</Text>
+            ) : null}
             <SourcePicker value={source} onChange={setSource} />
           </Section>
           <Section>
@@ -303,7 +316,7 @@ export default function CustomerDetailsScreen() {
               insight={insight}
               updatedAt={analytics?.updatedAt ?? null}
               // A booking or visit since the run: the churn call is out of date
-              bookedSince={upcoming.length > 0 || (past[0]?.date ?? '') > insight.lastVisit}
+              bookedSince={upcoming.length > 0 || (visits[0]?.date ?? '') > insight.lastVisit}
             />
           ) : null}
 
@@ -328,10 +341,10 @@ export default function CustomerDetailsScreen() {
             ) : (
               <>
                 <LabeledContent label="來店次數">
-                  <Text>{past.length} 次</Text>
+                  <Text>{visits.length} 次</Text>
                 </LabeledContent>
                 <LabeledContent label="最近來店">
-                  <Text>{past[0] ? formatShortDate(past[0].date) : '—'}</Text>
+                  <Text>{visits[0] ? formatShortDate(visits[0].date) : '—'}</Text>
                 </LabeledContent>
                 <LabeledContent label="下次預約">
                   <Text>{upcoming[0] ? formatShortDate(upcoming[0].date) : '—'}</Text>
@@ -396,7 +409,7 @@ function AnalysisSection({
       <LabeledContent label="分群">
         <VStack spacing={2} alignment="trailing">
           <Text>{insight.segment}</Text>
-          {description ? <Text modifiers={[font({ size: 12 }), SECONDARY]}>{description}</Text> : null}
+          {description ? <Text modifiers={[scaledFont(12), SECONDARY]}>{description}</Text> : null}
         </VStack>
       </LabeledContent>
       {insight.pReturn60d != null ? (
@@ -404,7 +417,7 @@ function AnalysisSection({
           <HStack>
             <Text>60 日內回來機率</Text>
             <Spacer />
-            <Text modifiers={[font({ weight: 'semibold' })]}>{formatPercent(insight.pReturn60d)}</Text>
+            <Text modifiers={[scaledFont(17, 'semibold')]}>{formatPercent(insight.pReturn60d)}</Text>
           </HStack>
           <Gauge
             value={insight.pReturn60d}
@@ -414,9 +427,9 @@ function AnalysisSection({
             ]}
           />
           {insight.hasUpcoming || bookedSince ? (
-            <Text modifiers={[font({ size: 12 }), SECONDARY]}>已有預約或已再來店</Text>
+            <Text modifiers={[scaledFont(12), SECONDARY]}>已有預約或已再來店</Text>
           ) : churn ? (
-            <Text modifiers={[font({ size: 12 }), foregroundStyle(colors.danger)]}>
+            <Text modifiers={[scaledFont(12), foregroundStyle(colors.danger)]}>
               可能流失：不太可能自己回來，可以考慮問候
             </Text>
           ) : null}

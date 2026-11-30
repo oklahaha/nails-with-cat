@@ -16,7 +16,6 @@ import {
 } from '@expo/ui/swift-ui';
 import {
   buttonBorderShape,
-  font,
   foregroundStyle,
   frame,
   kerning,
@@ -38,6 +37,7 @@ import {
   timetableRange,
   type ViewMode,
 } from '@/components/calendar/timetablePages';
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { SwiftFab } from '@/components/swiftui/SwiftFab';
 import { SwiftHost } from '@/components/swiftui/SwiftHost';
 import { SwiftStateContent } from '@/components/swiftui/SwiftStateView';
@@ -124,7 +124,7 @@ export default function TimetableScreen() {
           >
             <Text
               modifiers={[
-                font({ size: 22, weight: 'bold' }),
+                scaledFont(22, 'bold'),
                 kerning(-0.3),
                 foregroundStyle(colors.text),
                 lineLimit(1),
@@ -136,7 +136,7 @@ export default function TimetableScreen() {
             <Spacer />
             {/* Without the spinning icon (Reduce Motion): still text on the first load */}
             {loading && !spinIcon ? (
-              <Text modifiers={[font({ size: 13 }), foregroundStyle(colors.textSecondary)]}>載入中…</Text>
+              <Text modifiers={[scaledFont(13), foregroundStyle(colors.textSecondary)]}>載入中…</Text>
             ) : reloading && !spinIcon ? (
               <ProgressView />
             ) : null}

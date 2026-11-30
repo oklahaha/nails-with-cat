@@ -1,6 +1,15 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { defaultDurationFor, defaultPriceFor, type ServiceChoices } from './services';
+import {
+  defaultDurationFor,
+  defaultPriceFor,
+  editFollows,
+  NO_NAIL_EXTRAS,
+  openedEdit,
+  pricedChoicesOf,
+  samePricedChoices,
+  type ServiceChoices,
+} from './services';
 
 const none = { removal: false, extension: '不延長', complexDesign: '不是複雜款' };
 
@@ -55,5 +64,45 @@ describe('default Duration and 收費', () => {
     expect(defaultDurationFor('整甲 + 眼睫毛', hand)).toBe(120 + 60);
     expect(defaultPriceFor('整甲 + 眼睫毛', hand)).toBe(218 + 318);
     expect(defaultPriceFor('整甲', hand)).toBe(218);
+  });
+});
+
+describe('samePricedChoices', () => {
+  const form = { service: '整甲', handOrFoot: '手', complexDesign: '不是複雜款', extension: '不延長', removal: true };
+
+  it('matches a booking with the same service, 手/腳 and add-ons, and not once the other phone adds one', () => {
+    expect(samePricedChoices(pricedChoicesOf({ service: '整甲', handOrFoot: '手', removal: true }), form)).toBe(true);
+    const complex = pricedChoicesOf({ service: '整甲', handOrFoot: '手', removal: true, complexDesign: '一個鐘' });
+    expect(samePricedChoices(complex, form)).toBe(false);
+  });
+
+  it("ignores add-ons a 腳 booking doesn't take, and reads an older TRUE 延長 as 全手", () => {
+    const foot = { service: '整甲', handOrFoot: '腳', ...NO_NAIL_EXTRAS };
+    expect(samePricedChoices(pricedChoicesOf({ service: '整甲', handOrFoot: '腳', complexDesign: '一個鐘' }), foot)).toBe(true);
+    expect(pricedChoicesOf({ service: '整甲', handOrFoot: '手', extension: 'TRUE' }).extension).toBe('全手');
+  });
+});
+
+describe('editFollows', () => {
+  // An edit opened on 整甲 + 眼睫毛 (手, 嫁接睫毛, $646)
+  const booking = { service: '整甲 + 眼睫毛', handOrFoot: '手', lashStyle: '嫁接睫毛', price: 646 };
+  const opened = openedEdit(booking);
+
+  it("shows the other phone's 收費 and style while it keeps the service and add-ons the edit opened with", () => {
+    // Whatever this form does with its own add-ons meanwhile: they aren't an input
+    expect(editFollows({ ...booking, lashStyle: '角蛋白', price: 536 }, opened)).toEqual({
+      price: 536,
+      lashStyle: '角蛋白',
+    });
+  });
+
+  it('goes back to what the edit opened with once the other phone changes an add-on or the service', () => {
+    const shownAsOpened = { price: 646, lashStyle: '嫁接睫毛' };
+    expect(editFollows({ ...booking, complexDesign: '一個鐘', price: 766 }, opened)).toEqual(shownAsOpened);
+    expect(editFollows({ ...booking, service: '整甲', price: 218 }, opened)).toEqual(shownAsOpened);
+  });
+
+  it('has nothing to follow for a new booking', () => {
+    expect(editFollows(undefined, undefined)).toEqual({ price: undefined, lashStyle: undefined });
   });
 });

@@ -9,7 +9,6 @@
  */
 import { Button, HStack, Spacer, TabView, Text, VStack } from '@expo/ui/swift-ui';
 import {
-  font,
   foregroundStyle,
   frame,
   onGeometryChange,
@@ -20,6 +19,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { glassButton } from '@/components/swiftui/glass';
 import { PhotoPage, PhotoShareButton } from '@/components/swiftui/PhotoPage';
 import { SwiftModal } from '@/components/swiftui/SwiftModal';
@@ -89,11 +89,11 @@ export default function GalleryPhotoScreen() {
 
         <VStack spacing={10} modifiers={[padding({ horizontal: 16, vertical: 12 })]}>
           <HStack>
-            <Text modifiers={[font({ size: 15, weight: 'semibold' })]}>{current.service}</Text>
+            <Text modifiers={[scaledFont(15, 'semibold')]}>{current.service}</Text>
             <Spacer />
             <Text
               modifiers={[
-                font({ size: 13 }),
+                scaledFont(13),
                 foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
               ]}
             >

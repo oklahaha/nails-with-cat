@@ -6,16 +6,17 @@ import {
   buttonStyle,
   contentShape,
   contentTransition,
-  font,
   foregroundStyle,
   frame,
   gaugeStyle,
   lineLimit,
+  minimumScaleFactor,
   monospacedDigit,
   shapes,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { WhatsAppButton } from '@/components/swiftui/WhatsAppButton';
 import { colors } from '@/constants/theme';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
@@ -54,8 +55,8 @@ export function Stat({
       : [];
   return (
     <VStack spacing={2} alignment="leading" modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' })]}>
-      <Text modifiers={[font({ size: 12 }), SECONDARY]}>{label}</Text>
-      <Text modifiers={[font({ size: 20, weight: 'semibold' }), monospacedDigit(), lineLimit(1), ...roll]}>
+      <Text modifiers={[scaledFont(12), SECONDARY]}>{label}</Text>
+      <Text modifiers={[scaledFont(20, 'semibold'), monospacedDigit(), lineLimit(1), minimumScaleFactor(0.6), ...roll]}>
         {value}
       </Text>
     </VStack>
@@ -85,13 +86,13 @@ export function CustomerStatRow({
     <HStack spacing={8}>
       <Button onPress={onPress} modifiers={[buttonStyle('plain')]}>
         <HStack spacing={8} modifiers={[contentShape(shapes.rectangle())]}>
-          {rank != null ? <Text modifiers={[font({ size: 13 }), SECONDARY]}>{rank}</Text> : null}
+          {rank != null ? <Text modifiers={[scaledFont(13), SECONDARY]}>{rank}</Text> : null}
           <VStack spacing={2} alignment="leading">
-            <Text modifiers={[font({ weight: 'semibold' })]}>{customer.name}</Text>
-            <Text modifiers={[font({ size: 12 }), SECONDARY]}>{detail}</Text>
+            <Text modifiers={[scaledFont(17, 'semibold')]}>{customer.name}</Text>
+            <Text modifiers={[scaledFont(12), SECONDARY]}>{detail}</Text>
           </VStack>
           <Spacer />
-          <Text modifiers={[font({ weight: 'semibold' }), monospacedDigit()]}>{value}</Text>
+          <Text modifiers={[scaledFont(17, 'semibold'), monospacedDigit()]}>{value}</Text>
         </HStack>
       </Button>
       {showWhatsApp && customer.phone ? (
@@ -109,14 +110,14 @@ export function ShareBar({ label, share, detail }: { label: string; share: numbe
   return (
     <VStack spacing={4} alignment="leading">
       <HStack>
-        <Text modifiers={[font({ size: 13 }), SECONDARY]}>{label}</Text>
+        <Text modifiers={[scaledFont(13), SECONDARY]}>{label}</Text>
         <Spacer />
-        <Text modifiers={[font({ size: 13, weight: 'semibold' }), monospacedDigit()]}>
+        <Text modifiers={[scaledFont(13, 'semibold'), monospacedDigit()]}>
           {formatPercent(share)}
         </Text>
       </HStack>
       <Gauge value={share} modifiers={[gaugeStyle('linearCapacity'), tint(colors.accent)]} />
-      {detail ? <Text modifiers={[font({ size: 12 }), SECONDARY]}>{detail}</Text> : null}
+      {detail ? <Text modifiers={[scaledFont(12), SECONDARY]}>{detail}</Text> : null}
     </VStack>
   );
 }

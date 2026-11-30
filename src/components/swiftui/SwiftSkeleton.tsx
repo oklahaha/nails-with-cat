@@ -19,6 +19,7 @@ import {
   type ModifierConfig,
 } from '@expo/ui/swift-ui/modifiers';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { colors } from '@/constants/theme';
 import { useMotionAllowed } from '@/hooks/useReduceMotion';
 
@@ -60,34 +61,34 @@ export function ListSkeleton({ rows }: { rows: 'appointment' | 'customer' }) {
       {sections.map((count, s) => (
         <Section
           key={s}
-          header={<Text modifiers={[font({ size: 12 }), secondary, ...(s === 0 ? status : look)]}>11月27日 星期五</Text>}
+          header={<Text modifiers={[scaledFont(12), secondary, ...(s === 0 ? status : look)]}>11月27日 星期五</Text>}
         >
           {Array.from({ length: count }, (_, i) =>
             rows === 'appointment' ? (
               <HStack key={i} spacing={10} modifiers={[padding({ vertical: 4 }), ...look]}>
                 <VStack spacing={2} alignment="leading" modifiers={[padding({ trailing: 4 })]}>
-                  <Text modifiers={[font({ size: 16, weight: 'bold' })]}>10:00</Text>
-                  <Text modifiers={[font({ size: 13 })]}>12:00</Text>
+                  <Text modifiers={[scaledFont(16, 'bold')]}>10:00</Text>
+                  <Text modifiers={[scaledFont(13)]}>12:00</Text>
                 </VStack>
                 <VStack spacing={3} alignment="leading">
-                  <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>
+                  <Text modifiers={[scaledFont(17, 'semibold')]}>
                     {i % 2 ? '顧客姓名' : '顧客的姓名'}
                   </Text>
-                  <Text modifiers={[font({ size: 14 })]}>{i % 2 ? '眼睫毛 · $428' : '整甲 · 手 · $218'}</Text>
+                  <Text modifiers={[scaledFont(14)]}>{i % 2 ? '眼睫毛 · $428' : '整甲 · 手 · $218'}</Text>
                 </VStack>
                 <Spacer />
               </HStack>
             ) : (
               <HStack key={i} spacing={12} modifiers={look}>
-                <Text modifiers={[font({ size: 20, weight: 'bold' })]}>陳</Text>
+                <Text modifiers={[scaledFont(20, 'bold')]}>陳</Text>
                 <VStack spacing={2} alignment="leading">
-                  <Text modifiers={[font({ size: 16, weight: 'semibold' })]}>
+                  <Text modifiers={[scaledFont(16, 'semibold')]}>
                     {i % 3 ? '顧客姓名' : '顧客的姓名'}
                   </Text>
-                  <Text modifiers={[font({ size: 13 })]}>9123 4567</Text>
+                  <Text modifiers={[scaledFont(13)]}>9123 4567</Text>
                 </VStack>
                 <Spacer />
-                <Text modifiers={[font({ size: 15 })]}>預約</Text>
+                <Text modifiers={[scaledFont(15)]}>預約</Text>
               </HStack>
             )
           )}
@@ -103,9 +104,9 @@ export function GallerySkeleton({ tile, gap }: { tile: number; gap: number }) {
   return (
     <VStack spacing={gap} alignment="leading">
       <HStack modifiers={[padding({ horizontal: 16, top: 14, bottom: 6 }), ...status]}>
-        <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>2026年11月</Text>
+        <Text modifiers={[scaledFont(17, 'semibold')]}>2026年11月</Text>
         <Spacer />
-        <Text modifiers={[font({ size: 13 })]}>12 張</Text>
+        <Text modifiers={[scaledFont(13)]}>12 張</Text>
       </HStack>
       {Array.from({ length: 5 }, (_, r) => (
         <HStack key={r} spacing={gap} modifiers={look}>
@@ -131,7 +132,7 @@ export function StatsSkeleton({ overview }: { overview: boolean }) {
       <>
         <Section>
           <VStack spacing={12} alignment="leading" modifiers={status}>
-            <Text modifiers={[font({ size: 15, weight: 'semibold' })]}>顧客分析</Text>
+            <Text modifiers={[scaledFont(15, 'semibold')]}>顧客分析</Text>
             <RoundedRectangle cornerRadius={8} modifiers={[block, frame({ maxWidth: Infinity, minHeight: 160, maxHeight: 160 })]} />
           </VStack>
         </Section>
@@ -151,14 +152,14 @@ export function StatsSkeleton({ overview }: { overview: boolean }) {
     <>
       <Section>
         <VStack spacing={12} alignment="leading" modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' }), ...status]}>
-          <Text modifiers={[font({ size: 17, weight: 'semibold' })]}>2026年11月</Text>
-          <Text modifiers={[font({ size: 13 })]}>收入</Text>
+          <Text modifiers={[scaledFont(17, 'semibold')]}>2026年11月</Text>
+          <Text modifiers={[scaledFont(13)]}>收入</Text>
           <Text modifiers={[font({ size: 36, weight: 'bold' })]}>$12,345</Text>
           <HStack>
             {['預約', '顧客', '平均消費'].map((label) => (
               <VStack key={label} spacing={2} alignment="leading" modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' })]}>
-                <Text modifiers={[font({ size: 13 })]}>{label}</Text>
-                <Text modifiers={[font({ size: 22, weight: 'bold' })]}>88</Text>
+                <Text modifiers={[scaledFont(13)]}>{label}</Text>
+                <Text modifiers={[scaledFont(22, 'bold')]}>88</Text>
               </VStack>
             ))}
           </HStack>
@@ -178,7 +179,7 @@ export function StatsSkeleton({ overview }: { overview: boolean }) {
       <Section title="走勢">
         {['每月預約', '平均消費'].map((label) => (
           <VStack key={label} spacing={8} alignment="leading" modifiers={look}>
-            <Text modifiers={[font({ size: 15, weight: 'semibold' })]}>{label}</Text>
+            <Text modifiers={[scaledFont(15, 'semibold')]}>{label}</Text>
             <RoundedRectangle cornerRadius={8} modifiers={[block, frame({ maxWidth: Infinity, minHeight: 90, maxHeight: 90 })]} />
           </VStack>
         ))}

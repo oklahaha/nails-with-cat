@@ -23,13 +23,13 @@ import {
   accessibilityLabel,
   buttonStyle,
   contentShape,
-  font,
   foregroundStyle,
   shapes,
 } from '@expo/ui/swift-ui/modifiers';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { AppointmentForm } from '@/components/swiftui/AppointmentForm';
 import { KeepDepositButton } from '@/components/swiftui/KeepDepositButton';
 import { BookingPhotoSection } from '@/components/swiftui/PhotoSection';
@@ -104,7 +104,8 @@ export default function AppointmentDetailsScreen() {
         editing={live ?? appointment}
         onClose={() => setEditing(false)}
         onSaved={(saved) => {
-          setAppointment({ ...appointment, ...saved, phone: saved.phone || appointment.phone });
+          // `saved` always carries `phone` (maybe undefined), so the previous customer's can't stay
+          setAppointment({ ...appointment, ...saved });
           setEditing(false);
         }}
       >
@@ -188,7 +189,7 @@ export default function AppointmentDetailsScreen() {
               return quote == null ? null : (
                 <Text
                   modifiers={[
-                    font({ size: 13 }),
+                    scaledFont(13),
                     foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                     accessibilityLabel(`${quoteLabel(i)} $${quote}`),
                   ]}

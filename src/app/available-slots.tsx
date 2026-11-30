@@ -3,7 +3,7 @@
  * 時間表 only links here on iOS, where the story image is made (available-slots.ios.tsx).
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { AvailabilityPoster } from '@/components/AvailabilityPoster';
@@ -35,6 +35,12 @@ export default function AvailableSlotsScreen() {
   // Browsers only share or copy straight from a tap, and the sheet check takes longer than
   // that allows: on web the first tap checks, and a second tap shares what it checked
   const [checked, setChecked] = useState<string>();
+  // Good for a minute: the other phone may book a listed time after the check
+  useEffect(() => {
+    if (checked === undefined) return;
+    const timer = setTimeout(() => setChecked(undefined), 60_000);
+    return () => clearTimeout(timer);
+  }, [checked]);
   const twoStep = Platform.OS === 'web';
   const verified = twoStep && checked === text;
   const onShare = () => {

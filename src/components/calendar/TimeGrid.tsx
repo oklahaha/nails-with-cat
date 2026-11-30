@@ -12,7 +12,7 @@ import { colors, spacing } from '@/constants/theme';
 import { useNow } from '@/hooks/useNow';
 import { useHideTabBarOnScroll, useTabBarInset } from '@/hooks/useTabBarVisibility';
 import type { Appointment } from '@/types/appointment';
-import { parseIsoDate, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { parseIsoDate, studioTime, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
 
 import { firstVisibleHour, layoutBlocks } from './layoutBlocks';
 import { TimeGridBlock } from './TimeGridBlock';
@@ -34,7 +34,8 @@ export function TimeGrid({ days, byDate, onPressAppointment, onPressDay }: Props
   const { scrollHandlers } = useHideTabBarOnScroll();
   const tabBarInset = useTabBarInset();
   const compact = days.length > 1;
-  const now = useNow();
+  // Hong Kong's clock, as the bookings' times are
+  const now = studioTime(useNow());
   const today = toIsoDate(now);
   const blocksByDay = days.map((date) => layoutBlocks(byDate.get(date) ?? []));
   const nowMinutes = now.getHours() * 60 + now.getMinutes();

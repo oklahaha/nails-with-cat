@@ -23,7 +23,7 @@ import { Icon } from '@/components/Icon';
 import { StateView } from '@/components/StateView';
 import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { useFinishedPhotoAppointments } from '@/hooks/useAppointments';
-import { usePhotoUri } from '@/hooks/usePhotoUri';
+import { retryFailedPhotos, usePhotoUri } from '@/hooks/usePhotoUri';
 import { useHideTabBarOnScroll, useTabBarInset } from '@/hooks/useTabBarVisibility';
 import { formatMonthTitle } from '@/utils/dates';
 import {
@@ -81,6 +81,7 @@ export default function GalleryScreen() {
           colors={[colors.accent]}
           onRefresh={() => {
             setRefreshing(true);
+            retryFailedPhotos();
             void reload().finally(() => setRefreshing(false));
           }}
         />

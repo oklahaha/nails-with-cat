@@ -39,7 +39,7 @@ import { firstVisibleHour, layoutBlocks } from '@/components/calendar/layoutBloc
 import { colors, spacing } from '@/constants/theme';
 import { useNow } from '@/hooks/useNow';
 import type { Appointment } from '@/types/appointment';
-import { parseIsoDate, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { parseIsoDate, studioTime, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
 
 import { useHideTabBarOnScrollModifiers } from '../hideTabBarOnScroll';
 import { Hairline } from './Hairline';
@@ -81,7 +81,8 @@ export function TimeGrid({
   // (re)drawn offscreen, nor an empty grid, as other placeholders don't
   const hideTabBarOnScroll = useHideTabBarOnScrollModifiers({ enabled: active && !loading });
   const compact = days.length > 1;
-  const now = useNow();
+  // Hong Kong's clock, as the bookings' times are
+  const now = studioTime(useNow());
   const today = toIsoDate(now);
   const blocksByDay = days.map((date) => layoutBlocks(byDate.get(date) ?? []));
   const nowMinutes = now.getHours() * 60 + now.getMinutes();

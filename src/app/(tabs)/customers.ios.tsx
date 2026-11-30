@@ -22,7 +22,6 @@ import {
 import {
   buttonStyle,
   contentShape,
-  font,
   foregroundStyle,
   listStyle,
   navigationTitle,
@@ -33,8 +32,9 @@ import {
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 import { router } from 'expo-router';
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { SwiftFab } from '@/components/swiftui/SwiftFab';
 import { SwiftHost } from '@/components/swiftui/SwiftHost';
 import { useHideTabBarOnScrollModifiers } from '@/components/swiftui/hideTabBarOnScroll';
@@ -60,6 +60,10 @@ export default function CustomersScreen() {
   const [limit, setLimit] = useState(PAGE_SIZE);
   // Content height when the last page was added: add the next only once it's laid out
   const grownAt = useRef(-1);
+  // A search goes back to one page, whose height may equal the last one paged at
+  useEffect(() => {
+    grownAt.current = -1;
+  }, [query]);
   const hideTabBarOnScroll = useHideTabBarOnScrollModifiers({
     // Not over the placeholder, which would page in customers before any are shown
     enabled: !loading,
@@ -120,7 +124,7 @@ export default function CustomersScreen() {
               header={
                 <Text
                   modifiers={[
-                    font({ size: 12 }),
+                    scaledFont(12),
                     foregroundStyle({ type: 'hierarchical', style: 'secondary' }),
                   ]}
                 >
@@ -238,14 +242,14 @@ const CustomerRow = memo(function CustomerRow({ customer }: { customer: Customer
 function CustomerSummary({ customer }: { customer: Customer }) {
   return (
     <HStack spacing={12}>
-      <Text modifiers={[font({ size: 20, weight: 'bold' }), foregroundStyle(colors.accent)]}>
+      <Text modifiers={[scaledFont(20, 'bold'), foregroundStyle(colors.accent)]}>
         {Array.from(customer.name)[0] ?? ''}
       </Text>
       <VStack spacing={2} alignment="leading">
-        <Text modifiers={[font({ size: 16, weight: 'semibold' }), foregroundStyle(colors.text)]}>
+        <Text modifiers={[scaledFont(16, 'semibold'), foregroundStyle(colors.text)]}>
           {customer.name}
         </Text>
-        <Text modifiers={[font({ size: 13 }), foregroundStyle(colors.textSecondary)]}>
+        <Text modifiers={[scaledFont(13), foregroundStyle(colors.textSecondary)]}>
           {formatPhone(customer.phone) || '未有電話'}
         </Text>
       </VStack>

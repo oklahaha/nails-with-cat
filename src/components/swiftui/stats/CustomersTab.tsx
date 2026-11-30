@@ -7,7 +7,6 @@ import {
   accessibilityLabel,
   buttonStyle,
   contentShape,
-  font,
   frame,
   gaugeStyle,
   monospacedDigit,
@@ -17,6 +16,7 @@ import {
 import { router } from 'expo-router';
 import { useState } from 'react';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { colors } from '@/constants/theme';
 import {
   formatPercent,
@@ -50,7 +50,8 @@ type Props = {
   topShare: number;
   lapsed: (CustomerStats & { daysSince: number })[];
   lapsedRule: string;
-  onOpenCustomer: (name: string) => void;
+  /** An analysis row passes its 顧客ID, so a namesake can't open instead. */
+  onOpenCustomer: (name: string, id?: string) => void;
 };
 
 export function CustomersTab({
@@ -100,7 +101,7 @@ export function CustomersTab({
       <>
         {staleSince ? (
           <Section>
-            <Text modifiers={[font({ size: 13 }), SECONDARY]}>
+            <Text modifiers={[scaledFont(13), SECONDARY]}>
               分析結果超過一星期未更新（上次 {staleSince}），暫時顯示久未回來的熟客。分析每晚 3 時自動執行。
             </Text>
           </Section>
@@ -152,11 +153,11 @@ export function CustomersTab({
           <>
             {(showAllAtRisk ? insights.atRisk : insights.atRisk.slice(0, LIST_LIMIT)).map((c) => (
               <CustomerStatRow
-                key={c.customerId}
+                key={c.customerId || c.name}
                 customer={c}
                 detail={`${c.segment} · 上次 ${formatDay(c.lastVisit)} · 回來機率 ${formatPercent(c.pReturn60d)}`}
                 value={`${daysBetween(c.lastVisit, today)} 日`}
-                onPress={() => onOpenCustomer(c.name)}
+                onPress={() => onOpenCustomer(c.name, c.customerId)}
                 showWhatsApp
               />
             ))}
@@ -174,11 +175,11 @@ export function CustomersTab({
           <>
             {(showAllDueSoon ? insights.dueSoon : insights.dueSoon.slice(0, LIST_LIMIT)).map((c) => (
               <CustomerStatRow
-                key={c.customerId}
+                key={c.customerId || c.name}
                 customer={c}
                 detail={`上次 ${formatDay(c.lastVisit)} · 共 ${c.visits} 次 · 回來機率 ${formatPercent(c.pReturn60d)}`}
                 value={formatDay(c.expectedNextVisit ?? '')}
-                onPress={() => onOpenCustomer(c.name)}
+                onPress={() => onOpenCustomer(c.name, c.customerId)}
                 showWhatsApp
               />
             ))}
@@ -210,7 +211,7 @@ export function CustomersTab({
                 </Text>
                 <Image systemName="chevron.right" size={12} modifiers={[SECONDARY]} />
               </HStack>
-              {s.description ? <Text modifiers={[font({ size: 12 }), SECONDARY]}>{s.description}</Text> : null}
+              {s.description ? <Text modifiers={[scaledFont(12), SECONDARY]}>{s.description}</Text> : null}
               <Gauge value={s.clvShare} modifiers={[gaugeStyle('linearCapacity'), tint(colors.accent)]} />
             </VStack>
           </Button>

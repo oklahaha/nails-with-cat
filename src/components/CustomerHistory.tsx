@@ -32,6 +32,8 @@ export function CustomerHistory({ appointments, loading, error, onRetry }: Props
     apt.date > today || (apt.date === today && apt.status !== '已完成' && apt.status !== NO_SHOW);
   const upcoming = appointments.filter(isUpcoming).reverse();
   const past = appointments.filter((apt) => !isUpcoming(apt));
+  // Listed, but a No show isn't a visit
+  const visits = past.filter((apt) => apt.status !== NO_SHOW);
   const shownPast = showAll ? past : past.slice(0, PAST_PREVIEW);
   const keptDeposits = appointments.filter((apt) => apt.keepDeposit);
 
@@ -57,8 +59,8 @@ export function CustomerHistory({ appointments, loading, error, onRetry }: Props
       ) : (
         <>
           <View style={styles.stats}>
-            <Stat label="來店次數" value={`${past.length} 次`} />
-            <DateStat label="最近來店" date={past[0]?.date} />
+            <Stat label="來店次數" value={`${visits.length} 次`} />
+            <DateStat label="最近來店" date={visits[0]?.date} />
             <DateStat label="下次預約" date={upcoming[0]?.date} />
           </View>
 

@@ -9,7 +9,6 @@
 import { Chart, Gauge, HStack, Section, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
   accessibilityLabel,
-  font,
   foregroundStyle,
   frame,
   gaugeStyle,
@@ -17,6 +16,7 @@ import {
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 
+import { scaledFont } from '@/components/swiftui/scaledFont';
 import { serviceColor } from '@/constants/services';
 import { colors } from '@/constants/theme';
 import {
@@ -74,7 +74,7 @@ export function InsightsTab({ insights }: { insights: Insights }) {
         <Section title="重點發現" footer={<Text>每晚由分析自動寫成，只在結果明顯時才說「明顯」</Text>}>
           {insights.findings.map((f) => (
             <VStack key={f.text} spacing={2} alignment="leading">
-              <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle(colors.accent)]}>
+              <Text modifiers={[scaledFont(12, 'semibold'), foregroundStyle(colors.accent)]}>
                 {f.topic}
               </Text>
               <Text>{f.text}</Text>
@@ -111,14 +111,18 @@ function RhythmSection({ rhythm }: { rhythm: VisitRhythm[] }) {
   return (
     <Section
       title="回訪節奏"
-      footer={<Text>兩次來店之間的日數中位數（括號內為 95% 可信範圍），已計及仍未回來的顧客</Text>}
+      footer={
+        <Text>
+          只計會再來的顧客：兩次來店之間的日數中位數（括號內為 95% 可信範圍）。之後沒有再來的比例列在每項下面
+        </Text>
+      }
     >
       <Chart
         type="bar"
         showGrid
         data={rhythm.map((r) => ({ x: r.label, y: r.value, color: serviceColor(r.label) }))}
         barStyle={{ cornerRadius: 3 }}
-        modifiers={[frame({ height: 150 }), accessibilityLabel(`回訪日數：${summary}`)]}
+        modifiers={[frame({ height: 150 }), accessibilityLabel(`會再來的顧客回訪日數：${summary}`)]}
       />
       {rhythm.map((r) => (
         <VStack key={r.label} spacing={2} alignment="leading">
@@ -132,7 +136,7 @@ function RhythmSection({ rhythm }: { rhythm: VisitRhythm[] }) {
             </Text>
           </HStack>
           {r.neverReturn != null ? (
-            <Text modifiers={[font({ size: 12 }), SECONDARY]}>
+            <Text modifiers={[scaledFont(12), SECONDARY]}>
               每次做完，約 {formatPercent(r.neverReturn)} 之後沒有再來
             </Text>
           ) : null}
@@ -169,7 +173,7 @@ function NewCustomerSection({ data }: { data: NewCustomerReturn }) {
       ))}
       {data.bySource.length > 0 ? (
         <>
-          <Text modifiers={[font({ size: 13, weight: 'semibold' }), frame({ maxWidth: Infinity, alignment: 'leading' })]}>
+          <Text modifiers={[scaledFont(13, 'semibold'), frame({ maxWidth: Infinity, alignment: 'leading' })]}>
             按來源
           </Text>
           {data.bySource.map((r) => (
@@ -198,7 +202,7 @@ function RateRow({
         <Spacer />
         <Text modifiers={[monospacedDigit()]}>{formatRate(item)}</Text>
       </HStack>
-      <Text modifiers={[font({ size: 12 }), SECONDARY]}>
+      <Text modifiers={[scaledFont(12), SECONDARY]}>
         {item.n} 位新客{item.n < SMALL_GROUP ? ' · 人數少，僅供參考' : ''}
       </Text>
     </VStack>
@@ -228,8 +232,8 @@ function NextServiceSection({ mixes }: { mixes: NextServiceMix[] }) {
           <HStack key={line.join()} spacing={10}>
             {line.map((service) => (
               <HStack key={service} spacing={3}>
-                <Text modifiers={[font({ size: 11 }), foregroundStyle(colorOf(service))]}>●</Text>
-                <Text modifiers={[font({ size: 11 }), SECONDARY]}>{service}</Text>
+                <Text modifiers={[scaledFont(11), foregroundStyle(colorOf(service))]}>●</Text>
+                <Text modifiers={[scaledFont(11), SECONDARY]}>{service}</Text>
               </HStack>
             ))}
           </HStack>
@@ -240,9 +244,9 @@ function NextServiceSection({ mixes }: { mixes: NextServiceMix[] }) {
           <HStack>
             <Text>{m.from}之後</Text>
             <Spacer />
-            <Text modifiers={[font({ size: 12 }), SECONDARY, monospacedDigit()]}>{m.total} 次</Text>
+            <Text modifiers={[scaledFont(12), SECONDARY, monospacedDigit()]}>{m.total} 次</Text>
           </HStack>
-          <Text modifiers={[font({ size: 12 }), SECONDARY]}>
+          <Text modifiers={[scaledFont(12), SECONDARY]}>
             {m.next
               .filter((n) => n.service !== '其他')
               .slice(0, 3)
@@ -268,9 +272,9 @@ function WorkloadSection({ months }: { months: WorkloadMonth[] }) {
     >
       <VStack spacing={6} alignment="leading">
         <HStack>
-          <Text modifiers={[font({ size: 13 }), SECONDARY]}>每個開工日預約時數</Text>
+          <Text modifiers={[scaledFont(13), SECONDARY]}>每個開工日預約時數</Text>
           <Spacer />
-          <Text modifiers={[font({ size: 13, weight: 'semibold' }), monospacedDigit()]}>
+          <Text modifiers={[scaledFont(13, 'semibold'), monospacedDigit()]}>
             {latest.label} {latest.hours.toFixed(1)} 小時
           </Text>
         </HStack>
@@ -287,9 +291,9 @@ function WorkloadSection({ months }: { months: WorkloadMonth[] }) {
       </VStack>
       <VStack spacing={6} alignment="leading">
         <HStack>
-          <Text modifiers={[font({ size: 13 }), SECONDARY]}>同時有兩個預約的日子</Text>
+          <Text modifiers={[scaledFont(13), SECONDARY]}>同時有兩個預約的日子</Text>
           <Spacer />
-          <Text modifiers={[font({ size: 13, weight: 'semibold' }), monospacedDigit()]}>
+          <Text modifiers={[scaledFont(13, 'semibold'), monospacedDigit()]}>
             {latest.label} {formatPercent(latest.twoAtOnce)}
           </Text>
         </HStack>
@@ -337,7 +341,7 @@ function CheckRow({ label, share, detail }: { label: string; share: number; deta
     <VStack spacing={4} alignment="leading">
       <Text>{label}</Text>
       <Gauge value={share} modifiers={[gaugeStyle('linearCapacity'), tint(colors.accent)]} />
-      <Text modifiers={[font({ size: 12 }), SECONDARY]}>{detail}</Text>
+      <Text modifiers={[scaledFont(12), SECONDARY]}>{detail}</Text>
     </VStack>
   );
 }

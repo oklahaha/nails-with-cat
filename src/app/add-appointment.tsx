@@ -49,7 +49,7 @@ import { SHAKE_STEP_MS, SHAKE_STEPS } from '@/hooks/useShake';
 import { findCachedAppointment } from '@/hooks/useAppointments';
 import { STATUS_OPTIONS } from '@/types/appointment';
 import { openPhotoViewer } from '@/utils/appointmentActions';
-import { formatDuration } from '@/utils/dates';
+import { formatDuration, isTime } from '@/utils/dates';
 import { formatDateHeader } from '@/utils/groupByDate';
 import { quoteLabel } from '@/utils/quotes';
 
@@ -59,7 +59,6 @@ const DEPOSIT_OPTIONS = [
   { label: '未付', value: false },
 ] as const;
 
-const HHMM = /^\d{2}:\d{2}$/;
 
 export default function AddAppointmentScreen() {
   const insets = useSafeAreaInsets();
@@ -193,7 +192,7 @@ export default function AddAppointmentScreen() {
             setTime(t);
             clearError('time');
             // An end time now before the start has to be picked again
-            if (HHMM.test(t) && validEndTime && endTimeInput < t) setEndTimeInput('');
+            if (isTime(t) && validEndTime && endTimeInput < t) setEndTimeInput('');
           }}
           durationMinutes={duration}
           bookings={otherBookings}
@@ -526,7 +525,8 @@ export default function AddAppointmentScreen() {
               <Section title="狀態">
                 <View style={styles.segmented}>
                   {STATUS_OPTIONS.map((option) => {
-                    const selected = status === option;
+                    // Blank (a 特別事項 turned into a booking) saves as 預約
+                    const selected = (status || '預約') === option;
                     return (
                       <Pressable
                         key={option}
