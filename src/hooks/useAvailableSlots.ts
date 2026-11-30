@@ -6,7 +6,8 @@
  * unsent, since the other phone may have filled a time the cache shows free, and an
  * unsent cancellation shows a time free that the sheet doesn't have free yet. Each share
  * also goes through `shareIfCurrent`, which reloads the range first: a push from the other
- * phone refreshes a different range, so nothing else would tell this screen.
+ * phone refreshes a different range, so nothing else would tell this screen. `service`
+ * picks the list: the general one, or one service's for a customer who asked for it.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
@@ -15,7 +16,7 @@ import { loadAppointments, useAppointments } from '@/hooks/useAppointments';
 import { useNow } from '@/hooks/useNow';
 import { hasQueuedWrites, useQueuedWrites } from '@/hooks/writeQueue';
 import { showAlert } from '@/utils/alert';
-import { availableSlots, slotsText } from '@/utils/availableSlots';
+import { availableSlots, type SlotService, slotsText } from '@/utils/availableSlots';
 import { addDays, parseIsoDate, startOfWeek, studioTime, toIsoDate } from '@/utils/dates';
 
 /** Booking writes that change which times are taken. */
@@ -40,6 +41,7 @@ export function useAvailableSlots(week: string | undefined) {
   const from = shown > today ? shown : today;
   const latestTo = addDays(startOfWeek(from), 20);
   const [pickedTo, setTo] = useState(() => addDays(startOfWeek(from), 14));
+  const [service, setService] = useState<SlotService>('any');
   const to = pickedTo < from ? from : pickedTo > latestTo ? latestTo : pickedTo;
 
   const { appointments, loading, error, synced, syncError, reload } = useAppointments({
@@ -55,9 +57,11 @@ export function useAvailableSlots(week: string | undefined) {
   }, [reload]);
 
   const days = useMemo(
-    () => (loading || error ? [] : availableSlots(from, to, appointments, now)),
-    [loading, error, appointments, from, to, now]
+    () => (loading || error ? [] : availableSlots(from, to, appointments, now, service)),
+    [loading, error, appointments, from, to, now, service]
   );
+  // Holds everything the poster shows, so it also says when the poster has changed
+  const text = useMemo(() => slotsText(days, service), [days, service]);
   const unsent = useQueuedWrites(BOOKING_WRITES);
 
   /**
@@ -76,7 +80,7 @@ export function useAvailableSlots(week: string | undefined) {
           showAlert('預約改動未上傳完', '等改動上傳完先分享，以免列出已約的時間');
           return;
         }
-        fresh = slotsText(availableSlots(from, to, rows, at));
+        fresh = slotsText(availableSlots(from, to, rows, at, service), service);
       } catch (e) {
         showAlert('未能同步最新預約', e instanceof Error ? e.message : '請再試一次');
         return;
@@ -88,7 +92,7 @@ export function useAvailableSlots(week: string | undefined) {
       }
       await share();
     },
-    [from, to]
+    [from, to, service]
   );
 
   // error: nothing cached to show either
@@ -97,7 +101,10 @@ export function useAvailableSlots(week: string | undefined) {
     to,
     latestTo,
     setTo,
+    service,
+    setService,
     days,
+    text,
     loading,
     error,
     ready: synced && !unsent,

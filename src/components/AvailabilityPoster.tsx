@@ -1,5 +1,5 @@
 /**
- * The 可約時間 Instagram story (reference/timeslot.png), drawn at 360 × 640 pt and
+ * The 可約時間 Instagram story, drawn at 360 × 640 pt and
  * captured at 1080 × 1920. The fonts are iOS system fonts (宋體 Songti TC, Baskerville
  * digits, Snell Roundhand month, Avenir Next for small English); other platforms fall
  * back to their own. No ZWJ emoji (🐈‍⬛): they don't draw.
@@ -8,7 +8,13 @@ import type { ComponentRef, Ref } from 'react';
 import { StyleSheet, Text as RNText, type TextProps, View } from 'react-native';
 
 import { addDays, parseIsoDate, startOfWeek } from '@/utils/dates';
-import { dayMonth, type DaySlots } from '@/utils/availableSlots';
+import {
+  dayMonth,
+  type DaySlots,
+  serviceHours,
+  type SlotService,
+  slotService,
+} from '@/utils/availableSlots';
 
 export const POSTER_WIDTH = 360;
 export const POSTER_HEIGHT = 640;
@@ -35,9 +41,16 @@ const SONG = 'Songti TC';
 const SERIF = 'Baskerville';
 const SANS = 'Avenir Next';
 
-type Props = { from: string; to: string; days: DaySlots[]; ref?: Ref<ComponentRef<typeof View>> };
+type Props = {
+  from: string;
+  to: string;
+  days: DaySlots[];
+  /** One service's list says so in the notes, since its times only suit that service. */
+  service?: SlotService;
+  ref?: Ref<ComponentRef<typeof View>>;
+};
 
-export function AvailabilityPoster({ from, to, days, ref }: Props) {
+export function AvailabilityPoster({ from, to, days, service = 'any', ref }: Props) {
   const byDate = new Map(days.map((d) => [d.date, d]));
   const weeks: string[][] = [];
   for (let start = startOfWeek(from); start <= to; start = addDays(start, 7)) {
@@ -79,10 +92,27 @@ export function AvailabilityPoster({ from, to, days, ref }: Props) {
         ))}
       </View>
 
-      <Text style={styles.note}>整甲約 2.5 小時 · 眼睫毛約 2 小時 · 一個項目一個時段</Text>
-      <Text style={styles.noteEn}>Gel nails approx. 2.5 hrs · Lashes approx. 2 hrs · One service per slot</Text>
-      <Text style={[styles.note, { marginTop: 10 }]}>淨拆甲 / 補睫毛 / 腳甲：WhatsApp 查詢及預約</Text>
-      <Text style={styles.noteEn}>Removal only / lash refill / pedicure: message us to arrange</Text>
+      {service === 'any' ? (
+        <>
+          <Text style={styles.note}>整甲約 2.5 小時 · 眼睫毛約 2 小時 · 一個項目一個時段</Text>
+          <Text style={styles.noteEn}>Gel nails approx. 2.5 hrs · Lashes approx. 2 hrs · One service per slot</Text>
+        </>
+      ) : (
+        <>
+          <Text style={styles.note}>以上時間適用於{service} · 約 {serviceHours(service)} 小時</Text>
+          <Text style={styles.noteEn}>
+            Times for {slotService(service).english} · approx. {serviceHours(service)} hrs
+          </Text>
+        </>
+      )}
+      {/* The times allow for the usual lengths, not 整甲's longer add-ons, as slotsText says */}
+      <Text style={[styles.note, { marginTop: 10 }]}>
+        淨拆甲 / 補睫毛 / 腳甲{service === '眼睫毛' ? '' : ' / 延長 / 複雜款'}：WhatsApp 查詢及預約
+      </Text>
+      <Text style={styles.noteEn}>
+        Removal only / lash refill / pedicure{service === '眼睫毛' ? '' : ' / extensions / complex designs'}: message
+        us to arrange
+      </Text>
       <Text style={styles.handle}>🐾   @NAILS_WITH_CATS_  ·  KWAI HING   🐾</Text>
     </View>
   );

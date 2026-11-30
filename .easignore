@@ -46,3 +46,7 @@ client_secret*.json
 
 # The Python analysis (customer data, service-account key); not part of the app
 analysis/
+
+# Reference material for Claude only (handoff notes, screenshots, recordings, scripts):
+# private details and customer data, never committed or built
+reference/

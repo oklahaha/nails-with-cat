@@ -8,6 +8,7 @@ import {
   DatePicker,
   Image,
   List,
+  Picker,
   ProgressView,
   Section,
   Label,
@@ -21,11 +22,13 @@ import {
   environment,
   frame,
   listStyle,
+  pickerStyle,
   resizable,
+  tag,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import { PixelRatio, Share, View } from 'react-native';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 
@@ -36,7 +39,7 @@ import { dateToIso, isoToDate } from '@/components/swiftui/dateIso';
 import { colors } from '@/constants/theme';
 import { useAvailableSlots } from '@/hooks/useAvailableSlots';
 import { showAlert } from '@/utils/alert';
-import { dayMonth, slotsText } from '@/utils/availableSlots';
+import { dayMonth, SLOT_SERVICES, type SlotService } from '@/utils/availableSlots';
 
 const PICKER_LOOK = [tint(colors.accent), environment('locale', 'zh_Hant_HK')];
 
@@ -46,10 +49,22 @@ function close() {
 
 export default function AvailableSlotsScreen() {
   const { week } = useLocalSearchParams<{ week?: string }>();
-  const { from, to, latestTo, setTo, days, loading, error, ready, syncError, reload, shareIfCurrent } =
-    useAvailableSlots(week);
-  // Holds everything the poster shows, so it also says when the poster has changed
-  const text = useMemo(() => slotsText(days), [days]);
+  const {
+    from,
+    to,
+    latestTo,
+    setTo,
+    service,
+    setService,
+    days,
+    text,
+    loading,
+    error,
+    ready,
+    syncError,
+    reload,
+    shareIfCurrent,
+  } = useAvailableSlots(week);
 
   const posterRef = useRef<ComponentRef<typeof View>>(null);
   // Each capture remembers the text it was made for, so an older image is never shown or shared
@@ -111,7 +126,7 @@ export default function AvailableSlotsScreen() {
     <View style={{ flex: 1 }}>
       {/* Drawn off screen at story size; the preview is the captured PNG */}
       <View style={{ position: 'absolute', left: -10000, top: 0 }} pointerEvents="none">
-        <AvailabilityPoster ref={posterRef} from={from} to={to} days={days} />
+        <AvailabilityPoster ref={posterRef} from={from} to={to} days={days} service={service} />
       </View>
       <SwiftModal onClose={close}>
         {loading ? (
@@ -132,10 +147,34 @@ export default function AvailableSlotsScreen() {
           />
         ) : (
           <List modifiers={[listStyle('insetGrouped')]}>
+            {/* First, as it decides every time below: a customer asking for one service gets that list */}
             <Section
               footer={
                 <Text>
-                  按規則計算：星期三休息、每日最多 4 個項目及 8 小時、客與客之間 15 分鐘，3 個客以上留 1 小時食飯。已約時間會劃走顯示。
+                  {service === 'any'
+                    ? '一般版本：列出整甲時間，只夠做眼睫毛的會註明。客人指定項目時，揀返佢的項目。'
+                    : `只列出夠時間做${service}的時段${service === '整甲 + 眼睫毛' ? '（佔 2 個項目）' : ''}。`}
+                </Text>
+              }
+            >
+              <Picker
+                label="項目"
+                selection={service}
+                onSelectionChange={(value) => setService(value as SlotService)}
+                // Locked while a share checks the sheet, like the date
+                modifiers={[pickerStyle('segmented'), disabled(sharing)]}
+              >
+                {SLOT_SERVICES.map((s) => (
+                  <Text key={s.value} modifiers={[tag(s.value)]}>
+                    {s.label}
+                  </Text>
+                ))}
+              </Picker>
+            </Section>
+            <Section
+              footer={
+                <Text>
+                  按規則計算：星期三休息、每日最多 4 個項目、客與客之間 15 分鐘，3 個客以上留 1 小時食飯。已約時間會劃走顯示。
                 </Text>
               }
             >

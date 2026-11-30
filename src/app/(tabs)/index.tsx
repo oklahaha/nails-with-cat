@@ -1,6 +1,6 @@
 /**
  * 時間表 tab (home) — Day / Week / Month calendar, modelled on the AppSheet
- * timetable (reference/timetable.png). Tapping a day opens it in Day view;
+ * timetable. Tapping a day opens it in Day view;
  * tapping an appointment opens its details (with 修改 / 刪除).
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';

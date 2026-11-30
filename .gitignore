@@ -42,3 +42,7 @@ yarn-error.*
 
 # Google OAuth client files
 client_secret*.json
+
+# Reference material for Claude only (handoff notes, screenshots, recordings, scripts):
+# private details and customer data, never committed or built
+reference/

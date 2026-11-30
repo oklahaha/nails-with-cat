@@ -3,7 +3,7 @@
  * 時間表 only links here on iOS, where the story image is made (available-slots.ios.tsx).
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 
 import { AvailabilityPoster } from '@/components/AvailabilityPoster';
@@ -11,7 +11,6 @@ import { StateView } from '@/components/StateView';
 import { colors, radius, spacing } from '@/constants/theme';
 import { useAvailableSlots } from '@/hooks/useAvailableSlots';
 import { showAlert } from '@/utils/alert';
-import { slotsText } from '@/utils/availableSlots';
 
 async function shareText(text: string) {
   try {
@@ -31,9 +30,8 @@ async function shareText(text: string) {
 
 export default function AvailableSlotsScreen() {
   const { week } = useLocalSearchParams<{ week?: string }>();
-  const { from, to, days, loading, error, ready, syncError, reload, shareIfCurrent } =
+  const { from, to, service, days, text, loading, error, ready, syncError, reload, shareIfCurrent } =
     useAvailableSlots(week);
-  const text = useMemo(() => slotsText(days), [days]);
   // Browsers only share or copy straight from a tap, and the sheet check takes longer than
   // that allows: on web the first tap checks, and a second tap shares what it checked
   const [checked, setChecked] = useState<string>();
@@ -60,7 +58,7 @@ export default function AvailableSlotsScreen() {
   }
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <AvailabilityPoster from={from} to={to} days={days} />
+      <AvailabilityPoster from={from} to={to} days={days} service={service} />
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: !ready }}

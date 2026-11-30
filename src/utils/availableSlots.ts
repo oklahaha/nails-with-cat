@@ -1,9 +1,11 @@
 /**
  * The open times posted to Instagram (可約時間), worked out from the bookings with the
  * studio's rules, which keep the owner's days light:
- * closed on Wednesdays, 10:00–22:00, 15 min between customers, at most 4 項目 and
- * 8 hours of customers a day (soft limits), a ≥60 min break once there are 3
- * customers, and at most 3 times listed a day.
+ * closed on Wednesdays, 10:00–22:00, 15 min between customers, at most 4 項目 a day (a
+ * soft limit; since 29/11 hours aren't capped), a ≥60 min break once there are 3
+ * customers, and at most 3 times listed a day. The general list offers 整甲 times (眼睫毛
+ * where only that fits); a list for one service uses that service's length and 項目, as
+ * customers asking for 整甲 + 眼睫毛 need a 4.5 h gap.
  */
 import type { Appointment } from '@/types/appointment';
 import {
@@ -22,8 +24,15 @@ const BUFFER = 15;
 const STEP = 15;
 const NAIL = 150;
 const LASH = 120;
+/** 整甲's 2.5 h (2 h plus the 拆甲 a new booking starts with) and 眼睫毛's 2 h, as the form books it. */
+const BOTH = NAIL + LASH;
+/** Every length the form books each as, longest first: 整甲 with or without 拆甲, 眼睫毛 as 嫁接睫毛 or 角蛋白 (1 h). */
+const BOOKED_AS: Record<number, number[]> = {
+  [NAIL]: [NAIL, NAIL - 30],
+  [LASH]: [LASH, 60],
+  [BOTH]: [BOTH, BOTH - 30, NAIL + 60, NAIL - 30 + 60],
+};
 const MAX_ITEMS = 4;
-const MAX_WORK = 8 * 60;
 const BREAK = 60;
 const MAX_LISTED = 3;
 /** 特別事項 and other non-customer rows without an end block this long. */
@@ -37,6 +46,29 @@ function itemsOf(apt: Appointment): number {
   return NO_ITEM.includes(apt.service) ? 0 : 1;
 }
 
+export type SlotService = 'any' | '整甲' | '眼睫毛' | '整甲 + 眼睫毛';
+
+/** Each list: the lengths tried at a start (with whether that one is lashes only) and its 項目. */
+export const SLOT_SERVICES: {
+  value: SlotService;
+  label: string;
+  /** For the poster's note; blank for the general list. */
+  english: string;
+  lengths: (readonly [number, boolean])[];
+  items: number;
+}[] = [
+  { value: 'any', label: '全部', english: '', lengths: [[NAIL, false], [LASH, true]], items: 1 },
+  { value: '整甲', label: '整甲', english: 'Gel nails', lengths: [[NAIL, false]], items: 1 },
+  { value: '眼睫毛', label: '眼睫毛', english: 'Lashes', lengths: [[LASH, false]], items: 1 },
+  { value: '整甲 + 眼睫毛', label: '整甲+眼睫毛', english: 'Gel nails + lashes', lengths: [[BOTH, false]], items: 2 },
+];
+
+export const slotService = (value: SlotService) =>
+  SLOT_SERVICES.find((s) => s.value === value) ?? SLOT_SERVICES[0];
+
+/** e.g. 2.5 */
+export const serviceHours = (value: SlotService) => slotService(value).lengths[0][0] / 60;
+
 export type Slot = { time: string; lashesOnly: boolean };
 
 export type DaySlots = {
@@ -49,6 +81,8 @@ export type DaySlots = {
 };
 
 type Span = { start: number; end: number };
+/** A time offered, with every length its booking could be, longest first. */
+type Listed = Span & { bookedAs: number[] };
 
 /** The time a row takes within the day; one running past midnight is cut at closing. */
 function spanOf(apt: Appointment): Span {
@@ -57,13 +91,6 @@ function spanOf(apt: Appointment): Span {
   if (end > start) return { start, end };
   if (apt.endTime && end < start) return { start, end: CLOSE }; // runs past midnight
   return { start, end: start + (apt.durationMinutes || DEFAULT_BLOCK) };
-}
-
-/** A customer's full length for the 8-hour limit, past midnight included. */
-function workOf(apt: Appointment): number {
-  const span = spanOf(apt);
-  if (!apt.endTime || timeToMinutes(apt.endTime) >= span.start) return span.end - span.start;
-  return timeToMinutes(apt.endTime) + 24 * 60 - span.start;
 }
 
 /** Overlapping spans joined, in time order. */
@@ -115,10 +142,17 @@ const ceilStep = (m: number) => Math.ceil(m / STEP) * STEP;
 const floorStep = (m: number) => Math.floor(m / STEP) * STEP;
 
 /**
- * One day's open times. `appointments` are that day's rows. `notBefore` (minutes) drops
- * times already past, for today.
+ * One day's open times for `service`. `appointments` are that day's rows. `notBefore`
+ * (minutes) drops times already past, for today.
  */
-export function daySlots(date: string, appointments: Appointment[], notBefore = 0): DaySlots {
+export function daySlots(
+  date: string,
+  appointments: Appointment[],
+  notBefore = 0,
+  service: SlotService = 'any'
+): DaySlots {
+  const { lengths, items: cost } = slotService(service);
+  const shortest = Math.min(...lengths.map(([length]) => length));
   const rows = appointments.filter((a) => a.date === date && a.status !== 'No show');
   const customers = rows.filter(isCustomerBooking);
   const others = rows.filter((a) => !isCustomerBooking(a)).map(spanOf);
@@ -136,8 +170,7 @@ export function daySlots(date: string, appointments: Appointment[], notBefore = 
 
   const items = customers.reduce((n, a) => n + itemsOf(a), 0);
   const taken = customers.map(spanOf);
-  const work = customers.reduce((n, a) => n + workOf(a), 0);
-  if (items >= MAX_ITEMS || work > MAX_WORK - LASH) return result('full');
+  if (items + cost > MAX_ITEMS) return result('full');
 
   // Free windows between every row, each kept 15 min clear
   const busy = [...taken, ...others]
@@ -147,62 +180,104 @@ export function daySlots(date: string, appointments: Appointment[], notBefore = 
   let cursor = Math.max(OPEN, ceilStep(notBefore));
   for (const b of [...busy, { start: CLOSE, end: CLOSE }]) {
     const end = Math.min(b.start, CLOSE);
-    if (end - cursor >= LASH) windows.push({ start: cursor, end });
+    if (end - cursor >= shortest) windows.push({ start: cursor, end });
     cursor = Math.max(cursor, b.end);
   }
 
   const chosen: Span[] = [];
-  // Whether a new customer at `span` keeps within the limits, with `planned` also booked
-  const fitsLimits = (span: Span, planned: Span[]) =>
-    items + planned.length + 1 <= MAX_ITEMS &&
-    work + [...planned, span].reduce((n, s) => n + s.end - s.start, 0) <= MAX_WORK;
-  const fits = (span: Span, planned: Span[]) =>
-    fitsLimits(span, planned) && hasBreak([...taken, ...planned, span], others);
+  // Whether one more customer keeps within 4 項目, with `planned` also booked
+  const fitsLimits = (planned: Span[]) => items + (planned.length + 1) * cost <= MAX_ITEMS;
+  // Every time offered, alternatives too. Customers may book any mix of them, so a new time
+  // needs the break with each mix that can be booked together (at most 2 listed: 4 mixes)
+  const listed: Listed[] = [];
+  // How a mix would sit if booked, each as long as the form can make it before the next;
+  // undefined if even the shortest bookings (no 拆甲, 角蛋白) can't all fit 15 min apart
+  const asBooked = (mix: Listed[]): Span[] | undefined => {
+    const sorted = [...mix].sort((x, y) => x.start - y.start);
+    const spans: Span[] = [];
+    for (const [i, s] of sorted.entries()) {
+      const latest = i + 1 < sorted.length ? sorted[i + 1].start - BUFFER : s.end;
+      const length = s.bookedAs.find((l) => s.start + l <= latest);
+      if (length === undefined) return undefined;
+      spans.push({ start: s.start, end: s.start + length });
+    }
+    return spans;
+  };
+  const breakWithEveryMix = (span: Listed) =>
+    Array.from({ length: 2 ** listed.length }, (_, mask) =>
+      listed.filter((_, i) => mask & (2 ** i))
+    ).every((mix) => {
+      if (!fitsLimits(mix)) return true; // over 4 項目: can't all be booked
+      const booked = asBooked([...mix, span]);
+      return !booked || hasBreak([...taken, ...booked], others);
+    });
+  // Main times all hold together: each also keeps within 4 項目 with the ones before it
+  const fits = (span: Listed) => fitsLimits(chosen) && breakWithEveryMix(span);
 
   const slots: Slot[] = [];
+  // Alternatives, offered once every window has had its own times, so they never crowd one out
+  const alternatives: { earliest: number; end: number; packed: boolean }[] = [];
   for (const w of windows) {
     let t = ceilStep(w.start);
-    let last: Slot | undefined;
-    while (slots.length < MAX_LISTED && t + LASH <= w.end) {
-      const nail = { start: t, end: t + NAIL };
-      const lash = { start: t, end: t + LASH };
-      if (nail.end <= w.end && fits(nail, chosen)) {
-        last = { time: minutesToTime(t), lashesOnly: false };
-      } else if (fits(lash, chosen)) {
-        last = { time: minutesToTime(t), lashesOnly: true };
-      } else if (fitsLimits(lash, chosen)) {
+    let lastSpan: Listed | undefined;
+    // Filled from the morning, as item_cal.py does: a later window only gets the places left
+    while (slots.length < MAX_LISTED && t + shortest <= w.end) {
+      // The longest length that fits here (整甲 before 眼睫毛 in the general list)
+      const pick = lengths
+        .map(([length, lashesOnly]) => ({ span: { start: t, end: t + length, bookedAs: BOOKED_AS[length] }, lashesOnly }))
+        .find(({ span }) => span.end <= w.end && fits(span));
+      if (!pick) {
+        if (!fitsLimits(chosen)) break;
         t += STEP; // only the break is missing: try a little later
         continue;
-      } else break;
-      const span = last.lashesOnly ? lash : nail;
-      chosen.push(span);
-      slots.push(last);
-      t = span.end + BUFFER;
-    }
-
-    // Limits stopped the list with time left: offer the latest start too, as an alternative
-    if (!last || slots.length >= MAX_LISTED) continue;
-    const lastSpan = chosen[chosen.length - 1];
-    const before = chosen.slice(0, -1);
-    for (const [length, lashesOnly] of [[NAIL, false], [LASH, true]] as const) {
-      const start = floorStep(w.end - length);
-      const span = { start, end: start + length };
-      if (start >= lastSpan.end + BUFFER && fits(span, before)) {
-        slots.push({ time: minutesToTime(start), lashesOnly });
-        break;
       }
+      lastSpan = pick.span;
+      chosen.push(lastSpan);
+      listed.push(lastSpan);
+      slots.push({ time: minutesToTime(t), lashesOnly: pick.lashesOnly });
+      t = lastSpan.end + BUFFER;
     }
+    // The general list keeps an alternative clear of the window's last time; one service's list
+    // (item_cal.py) may overlap it, an hour or more later, so 整甲 + 眼睫毛 gets an evening option too.
+    // A window the 4 項目 left empty offers its first start that works, as a main time would
+    const earliest = !lastSpan
+      ? ceilStep(w.start)
+      : service === 'any'
+        ? lastSpan.end + BUFFER
+        : lastSpan.start + 60;
+    alternatives.push({ earliest, end: w.end, packed: !lastSpan });
   }
+  // The list stopped with time left: offer a start that still has the break, as an alternative
+  // that may take a listed time's 項目 (as item_cal.py: whoever books first gets it).
+  // Windows with no time listed go first, so a second option in a listed window can't hide them
+  const emptyFirst = [...alternatives].sort((a, b) => Number(b.packed) - Number(a.packed));
+  for (const { earliest, end, packed } of emptyFirst) {
+    if (slots.length >= MAX_LISTED) break;
+    const alternative = lengths
+      .flatMap(([length, lashesOnly]) => {
+        const starts = [];
+        for (let start = floorStep(end - length); start >= earliest; start -= STEP) {
+          starts.push({ span: { start, end: start + length, bookedAs: BOOKED_AS[length] }, lashesOnly });
+        }
+        return packed ? starts.reverse() : starts;
+      })
+      .find(({ span }) => breakWithEveryMix(span));
+    if (!alternative) continue;
+    listed.push(alternative.span);
+    slots.push({ time: minutesToTime(alternative.span.start), lashesOnly: alternative.lashesOnly });
+  }
+  slots.sort((a, b) => a.time.localeCompare(b.time));
 
   return slots.length ? result('open', slots) : result('full');
 }
 
-/** Every day from `from` to `to`; `now` drops today's times already past. */
+/** Every day from `from` to `to` for `service`; `now` drops today's times already past. */
 export function availableSlots(
   from: string,
   to: string,
   appointments: Appointment[],
-  now = new Date()
+  now = new Date(),
+  service: SlotService = 'any'
 ): DaySlots[] {
   const today = toIsoDate(now);
   const days: DaySlots[] = [];
@@ -210,7 +285,7 @@ export function availableSlots(
     // Seconds count too, so 11:00 is gone at 11:00:45
     const notBefore =
       d === today ? now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 : 0;
-    days.push(daySlots(d, appointments, notBefore));
+    days.push(daySlots(d, appointments, notBefore, service));
   }
   return days;
 }
@@ -222,7 +297,10 @@ export function dayMonth(iso: string): string {
 }
 
 /** The WhatsApp / text version, in the format the studio settled on. */
-export function slotsText(days: DaySlots[]): string {
+/** The times allow for each service's usual length, not 整甲's longer add-ons. */
+const EXTRAS_NOTE = '＊延長／複雜款要多啲時間，請先 WhatsApp 查詢';
+
+export function slotsText(days: DaySlots[], service: SlotService = 'any'): string {
   const lines = days.map((day) => {
     const label = `${dayMonth(day.date)}（${WEEKDAY_LABELS[parseIsoDate(day.date).getDay()]}）`;
     if (day.status === 'closed') return `${label} 休息`;
@@ -234,11 +312,20 @@ export function slotsText(days: DaySlots[]): string {
     return `${label} ${times.map((x) => x.text).join('・')}`;
   });
   const range = days.length ? `${dayMonth(days[0].date)} 至 ${dayMonth(days[days.length - 1].date)}` : '';
+  if (service !== 'any') {
+    // For one customer's service: the times already allow for its length
+    return [
+      `🗓 ${service}（約 ${serviceHours(service)} 小時）可約時間（${range}）— 以下時間都可以彈性安排，WhatsApp 我哋 🩷`,
+      ...lines,
+      ...(service === '眼睫毛' ? [] : ['', EXTRAS_NOTE]),
+    ].join('\n');
+  }
   return [
     `🗓 可約時間（${range}）— 以下時間都可以彈性安排，WhatsApp 我哋 🩷`,
     ...lines,
     '',
     '＊整甲約 2.5 小時、眼睫毛約 2 小時，一個項目一個時段 🙏',
     '＊淨拆甲／補睫毛／腳甲：WhatsApp 查詢及預約',
+    EXTRAS_NOTE,
   ].join('\n');
 }
