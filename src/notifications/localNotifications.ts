@@ -5,7 +5,7 @@
  * replaces every scheduled one with this list on each sync.
  */
 import type { Appointment } from '@/types/appointment';
-import { parseIsoDate, timeToMinutes } from '@/utils/dates';
+import { studioInstant } from '@/utils/dates';
 import { isCustomerBooking } from '@/utils/stats';
 
 /** Reminders go off this long before a booking starts. */
@@ -35,12 +35,6 @@ export type LocalNotification = {
   data: AppointmentNotificationData;
 };
 
-function at(date: string, time: string): Date {
-  const result = parseIsoDate(date);
-  result.setMinutes(timeToMinutes(time));
-  return result;
-}
-
 /**
  * Everything to schedule after `now`, earliest first. `appointments` should
  * cover today onwards; 特別事項 rows are skipped.
@@ -56,7 +50,8 @@ export function buildLocalNotifications(
   const out: LocalNotification[] = [];
 
   for (const apt of bookings) {
-    const start = at(apt.date, apt.time);
+    // Hong Kong times, so a phone set to another zone still reminds at the right moment
+    const start = studioInstant(apt.date, apt.time);
     out.push({
       at: new Date(start.getTime() - REMINDER_LEAD_MINUTES * 60_000),
       title: `一小時後：${apt.customerName}`,
@@ -69,7 +64,7 @@ export function buildLocalNotifications(
   for (const day of days) {
     const dayBookings = bookings.filter((apt) => apt.date === day);
     out.push({
-      at: at(day, SUMMARY_TIME),
+      at: studioInstant(day, SUMMARY_TIME),
       title: `今日有 ${dayBookings.length} 個預約`,
       body: dayBookings.map((apt) => `${apt.time} ${apt.customerName}`).join('、'),
       data: {},

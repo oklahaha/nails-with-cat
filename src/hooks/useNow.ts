@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { toIsoDate, todayIsoDate } from '@/utils/dates';
+import { studioTime, toIsoDate, todayIsoDate } from '@/utils/dates';
 
 /** Milliseconds from `date` to the start of the next minute. */
 function untilNextMinute(date: Date): number {
@@ -40,7 +40,7 @@ export function useToday(): string {
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
       const now = new Date(); // one reading, so a tick at 23:59:59.999 can't skip 00:00
-      setToday(toIsoDate(now));
+      setToday(toIsoDate(studioTime(now)));
       timer = setTimeout(tick, untilNextMinute(now));
     };
     tick(); // also catches a mount that straddles midnight

@@ -1,10 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { makeAppointment } from '@/test/appointment';
+import { studioTime } from '@/utils/dates';
 
 import { buildLocalNotifications } from './localNotifications';
 
-const now = new Date(2026, 10, 1, 23, 45); // 1 Nov 2026, 23:45 local
+// 1 Nov 2026, 23:45 in Hong Kong, whatever zone the tests run in
+const now = new Date('2026-11-01T23:45:00+08:00');
 
 describe('buildLocalNotifications', () => {
   it('reminds an hour before each booking and sums up the day at 00:00', () => {
@@ -15,7 +17,8 @@ describe('buildLocalNotifications', () => {
       ],
       now
     );
-    expect(list.map((n) => [n.at.getHours(), n.at.getMinutes(), n.title])).toEqual([
+    const hkTime = list.map((n) => [studioTime(n.at).getHours(), studioTime(n.at).getMinutes(), n.title]);
+    expect(hkTime).toEqual([
       [0, 0, '今日有 2 個預約'],
       [10, 0, '一小時後：李小姐'],
       [13, 0, '一小時後：陳小姐'],

@@ -45,13 +45,14 @@ export function syncUpcoming(): Promise<void> {
     do {
       again = false;
       if (getSession() !== session) break;
-      const today = todayIsoDate();
+      let today = todayIsoDate();
       try {
+        const loaded = await loadAppointments({ from: today });
+        // Midnight may have passed while loading: the widget starts from the new day
+        today = todayIsoDate();
         // A week past the widget's timeline, so its last day still knows the next booking
         const until = addDays(today, TIMELINE_DAYS + 7);
-        const appointments = (await loadAppointments({ from: today })).filter(
-          (apt) => apt.date <= until
-        );
+        const appointments = loaded.filter((apt) => apt.date >= today && apt.date <= until);
         if (getSession() !== session) break;
         updateTodayWidget(appointments, today);
         await scheduleLocalNotifications(appointments);

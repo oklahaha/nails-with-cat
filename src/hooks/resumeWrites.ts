@@ -5,13 +5,21 @@
  */
 import { useEffect } from 'react';
 
-import '@/hooks/appointmentWrites';
+import { queuedUploadPaths } from '@/hooks/appointmentWrites';
 import '@/hooks/customerWrites';
 import { resumeWrites } from '@/hooks/writeQueue';
+import { cleanPendingPhotos } from '@/services/photoFiles';
+
+let cleaned = false;
 
 /** Called once in the root layout. */
 export function useResumeWrites(): void {
   useEffect(() => {
     resumeWrites();
+    // Once a launch, with the outbox restored, before its uploads run
+    if (!cleaned) {
+      cleaned = true;
+      cleanPendingPhotos(queuedUploadPaths());
+    }
   }, []);
 }

@@ -11,7 +11,6 @@
  */
 
 import { getSession, signOut, type Session } from '@/auth/session';
-import { toExtension } from '@/constants/services';
 import { mockCustomerAnalytics } from '@/data/mockCustomerAnalytics';
 import { MOCK_APPOINTMENTS } from '@/data/mockAppointments';
 import type {
@@ -30,9 +29,10 @@ import { sheetPhone } from '@/utils/phone';
  * which refuses writes in another one. 3 adds 眼睫毛款式, so a script that
  * would drop it (format 2 only) refuses these writes rather than half-save;
  * 4 adds customerNameBefore, which a format-3 script would ignore, putting a
- * stale customer back over a rename.
+ * stale customer back over a rename; 5 lets a resent create or upload answer
+ * `{ deleted: true }` when the other phone deleted it meanwhile.
  */
-const WRITE_FORMAT = 4;
+const WRITE_FORMAT = 5;
 let writeFormatChecked: Promise<void> | null = null;
 
 /**
@@ -59,22 +59,17 @@ function ensureWriteFormat(): Promise<void> {
 
 /** A booking as the script sends it: 延長's option is in `extensionLevel`. */
 type ScriptAppointment = Omit<Appointment, 'extension'> & {
-  extension?: string | boolean;
   extensionLevel?: string;
   /** On an edit's answer: a resend already saved, answered with the row as it is now. */
   repeated?: boolean;
 };
 
-/**
- * The script keeps `extension` TRUE / FALSE for app versions from before 幾隻;
- * a script from before then sends only that, read as 全手 / 不延長.
- */
 function fromScript({ extensionLevel, repeated: _repeated, ...apt }: ScriptAppointment): Appointment {
-  return {
-    ...apt,
-    extension: extensionLevel ?? (apt.extension == null ? undefined : toExtension(apt.extension)),
-  };
+  return { ...apt, extension: extensionLevel };
 }
+
+/** An answer without the row or customer it should carry. */
+const MALFORMED = '伺服器回應格式錯誤，請檢查 Apps Script 部署設定';
 
 const APPS_SCRIPT_WEB_APP_URL = process.env.EXPO_PUBLIC_APPS_SCRIPT_URL ?? '';
 function apiToken(): string {
@@ -214,13 +209,14 @@ export async function listFinishedPhotoAppointments(): Promise<Appointment[]> {
 }
 
 /**
- * Create a new appointment — appends a row to 預約資料.
+ * Create a new appointment — appends a row to 預約資料. Null when a resend
+ * finds the booking was made, then deleted on the other phone meanwhile.
  */
 export async function createAppointment(
   input: NewAppointmentInput,
   /** The new row's 預約ID; Apps Script returns the existing row if it already has it. */
   id?: string
-): Promise<Appointment> {
+): Promise<Appointment | null> {
   if (isUsingMockApi) {
     await delay(300);
 
@@ -262,7 +258,9 @@ export async function createAppointment(
       appointment: input,
     }),
   });
-  const data = await parseResponse<{ appointment: ScriptAppointment }>(res);
+  const data = await parseResponse<{ appointment?: ScriptAppointment; deleted?: boolean }>(res);
+  if (data.deleted) return null;
+  if (!data.appointment) throw new Error(MALFORMED);
   notifyChanged();
   return fromScript(data.appointment);
 }
@@ -357,6 +355,7 @@ export async function deleteAppointment(id: string): Promise<void> {
  * Save a photo to Drive and add its path to the booking's 參考作品 / 完成作品.
  * The path is chosen in the app, so sending it twice is harmless. Doesn't call
  * notifyChanged: nothing a photo changes reaches the widget or the reminders.
+ * False when a resend finds the photo was removed on the other phone meanwhile.
  */
 export async function addAppointmentPhoto(
   id: string,
@@ -365,10 +364,10 @@ export async function addAppointmentPhoto(
   base64: string,
   /** 報價 for a 參考作品, saved on its 相片 row */
   price?: number | null
-): Promise<void> {
+): Promise<boolean> {
   if (isUsingMockApi) {
     await delay(300);
-    return;
+    return true;
   }
 
   await ensureWriteFormat();
@@ -386,7 +385,8 @@ export async function addAppointmentPhoto(
       price,
     }),
   });
-  await parseResponse<object>(res);
+  const data = await parseResponse<{ deleted?: boolean }>(res);
+  return !data.deleted;
 }
 
 /** Take a photo off a booking and move its file to Drive's trash. */
@@ -482,9 +482,14 @@ export async function listCustomerAnalytics(): Promise<CustomerAnalytics> {
 }
 
 /**
- * Add a customer to 顧客. The script picks the 顧客ID.
+ * Add a customer to 顧客. The script picks the 顧客ID. Null when a resend finds
+ * the customer was added, then deleted on the other phone meanwhile.
  */
-export async function createCustomer(input: CustomerInput): Promise<Customer> {
+export async function createCustomer(
+  input: CustomerInput,
+  /** Chosen in the app, the same for every send of one add, so a resend is recognised. */
+  createId?: string
+): Promise<Customer | null> {
   if (isUsingMockApi) {
     await delay(300);
     // Not persisted; the list is rebuilt from MOCK_APPOINTMENTS
@@ -506,10 +511,13 @@ export async function createCustomer(input: CustomerInput): Promise<Customer> {
       token: apiToken(),
       action: 'createCustomer',
       pushToken: senderPushToken,
+      createId,
       customer: input,
     }),
   });
-  const data = await parseResponse<{ customer: Customer }>(res);
+  const data = await parseResponse<{ customer?: Customer; deleted?: boolean }>(res);
+  if (data.deleted) return null;
+  if (!data.customer) throw new Error(MALFORMED);
   return data.customer;
 }
 
@@ -519,7 +527,9 @@ export async function createCustomer(input: CustomerInput): Promise<Customer> {
  */
 export async function updateCustomer(
   key: CustomerKey,
-  input: CustomerInput
+  input: CustomerInput,
+  /** The same for every send of one edit, so a resend isn't applied over a later edit. */
+  writeId?: string
 ): Promise<Customer> {
   if (isUsingMockApi) {
     await delay(300);
@@ -545,12 +555,15 @@ export async function updateCustomer(
       action: 'updateCustomerKeep',
       pushToken: senderPushToken,
       key,
+      writeId,
       customer: input,
     }),
   });
-  const data = await parseResponse<{ customer: Customer }>(res);
+  const data = await parseResponse<{ customer: Customer & { repeated?: boolean } }>(res);
   notifyChanged();
-  return data.customer;
+  // A resend's answer is the row as it is now, taken like any other
+  const { repeated: _repeated, ...customer } = data.customer;
+  return customer;
 }
 
 /**
@@ -643,7 +656,7 @@ async function parseResponse<T>(res: Response): Promise<T> {
   try {
     data = (await res.json()) as ApiResponse<T>;
   } catch {
-    throw new Error('伺服器回應格式錯誤，請檢查 Apps Script 部署設定');
+    throw new Error(MALFORMED);
   }
 
   if (!data.ok) {

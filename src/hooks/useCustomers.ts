@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { isUsingMockApi, listCustomers } from '@/services/appointmentsApi';
 import type { Customer, CustomerKey } from '@/types/customer';
 import { readStored, writeStored } from '@/utils/persistentStorage';
-import { startedBeforeBackground, useFocusReload } from '@/hooks/useFocusReload';
+import { mayBeStale, useFocusReload } from '@/hooks/useFocusReload';
+import { pendingWrites } from '@/hooks/pendingWrites';
 import { reuseUnchanged } from '@/utils/reuseUnchanged';
 
 const nameCollator = new Intl.Collator('zh-Hant');
@@ -105,13 +106,8 @@ const createdAs = new WeakMap<Customer, Customer>();
 /** The same for customers without 顧客ID: the row each save showed → the sheet's answer. */
 const savedAs = new WeakMap<Customer, Customer>();
 
-/**
- * Writes still being sent per keyString of the key they were shown under, so
- * an older one finishing can't hide a newer one, and the customer as the
- * sheet last confirmed them (null: none) for the last failure to go back to.
- */
-const pendingCounts = new Map<string, number>();
-const confirmed = new Map<string, Customer | null>();
+/** Writes still being sent per keyString of the key they were shown under, and the customer the sheet last confirmed. */
+const pending = pendingWrites<Customer>();
 
 /**
  * Show an add / edit (`customer`) or delete (null) at once, while it's being
@@ -124,20 +120,9 @@ export function setPendingCustomer(
   before: Customer | null
 ): void {
   const k = keyString(key);
-  const count = pendingCounts.get(k) ?? 0;
-  if (count === 0) confirmed.set(k, before);
-  pendingCounts.set(k, count + 1);
+  pending.begin(k, before);
   localWrites.set(k, { key, customer, pending: true, at: Date.now() });
   setCachedCustomers(withCustomer(cachedCustomers ?? [], key, customer));
-}
-
-/** One fewer write pending for `key`: whether it was the last. */
-function settledLast(key: CustomerKey): boolean {
-  const k = keyString(key);
-  const left = (pendingCounts.get(k) ?? 1) - 1;
-  if (left > 0) pendingCounts.set(k, left);
-  else pendingCounts.delete(k);
-  return left <= 0;
 }
 
 function show(key: CustomerKey, customer: Customer | null): void {
@@ -158,11 +143,7 @@ export function settleCustomer(
 ): boolean {
   if (!key.id && customer?.id && shown) createdAs.set(shown, customer);
   else if (!key.id && customer && shown) savedAs.set(shown, customer);
-  if (!settledLast(key)) {
-    confirmed.set(keyString(key), customer);
-    return false;
-  }
-  confirmed.delete(keyString(key));
+  if (!pending.settle(keyString(key), customer)) return false;
   show(key, customer);
   return true;
 }
@@ -174,9 +155,8 @@ export function settleCustomer(
  * undefined while a later write is still being sent.
  */
 export function undoCustomer(key: CustomerKey, shownKey: CustomerKey = key): Customer | null | undefined {
-  if (!settledLast(key)) return undefined;
-  const back = confirmed.get(keyString(key)) ?? null;
-  confirmed.delete(keyString(key));
+  const back = pending.undo(keyString(key));
+  if (back === undefined) return undefined;
   // The write was kept over reloads under `key`: that must stop too
   if (keyString(shownKey) !== keyString(key)) localWrites.delete(keyString(key));
   show(shownKey, back);
@@ -197,7 +177,7 @@ let inflight: Promise<void> | null = null;
 let inflightStartedAt = 0;
 
 export function reloadCustomers(): Promise<void> {
-  if (inflight && startedBeforeBackground(inflightStartedAt)) {
+  if (inflight && mayBeStale(inflightStartedAt)) {
     // Run again once it's done, so its older answer can't land last
     return inflight.catch(() => {}).then(reloadCustomers);
   }

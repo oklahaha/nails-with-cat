@@ -13,7 +13,12 @@
  */
 import { useSyncExternalStore } from 'react';
 
-import { AppOutdatedError, AuthError, ScriptOutdatedError } from '@/services/appointmentsApi';
+import {
+  AppOutdatedError,
+  AuthError,
+  isRetryable,
+  ScriptOutdatedError,
+} from '@/services/appointmentsApi';
 import { showAlert } from '@/utils/alert';
 import { readStored, writeStoredNow } from '@/utils/persistentStorage';
 
@@ -43,6 +48,22 @@ function saveOutbox(): void {
 /** Whether a write of one of `kinds` is still in the outbox (queued, running or held). */
 export function hasQueuedWrites(kinds: readonly string[]): boolean {
   return outbox.some((record) => kinds.includes(record.kind));
+}
+
+/**
+ * Send once more if the first try may not have arrived (offline, timed out,
+ * lock busy). Only for writes the script recognises when repeated.
+ */
+export function retryOnce<T>(send: () => Promise<T>): Promise<T> {
+  return send().catch((e: unknown) => {
+    if (!isRetryable(e)) throw e;
+    return send();
+  });
+}
+
+/** The payloads of the writes of `kind` still in the outbox. */
+export function queuedPayloads<P>(kind: string): P[] {
+  return outbox.filter((record) => record.kind === kind).map((record) => record.payload as P);
 }
 
 /** hasQueuedWrites, re-rendering as writes are queued and done. Pass a constant `kinds`. */

@@ -11,6 +11,7 @@ import { requireOptionalNativeModule } from 'expo';
 import type * as NotificationsType from 'expo-notifications';
 import type * as TaskManagerType from 'expo-task-manager';
 
+import { noteRemoteChange } from '@/hooks/useFocusReload';
 import { syncUpcoming } from '@/hooks/useUpcomingSync';
 
 const BACKGROUND_SYNC_TASK = 'upcoming-sync';
@@ -30,6 +31,8 @@ if (
     async ({ data }) => {
       // On Android the task also runs for taps, which notifications.ts handles
       if ('actionIdentifier' in data) return Notifications.BackgroundNotificationTaskResult.NoData;
+      // Not answered by a read that started before the change reached the sheet
+      noteRemoteChange();
       await syncUpcoming();
       return Notifications.BackgroundNotificationTaskResult.NewData;
     }

@@ -14,11 +14,12 @@ import {
   setPendingPhoto,
   settleAppointment,
   settlePhoto,
+  undoAppointment,
   undoPhoto,
 } from '@/hooks/useAppointments';
 import { syncUpcoming } from '@/hooks/useUpcomingSync';
 import { findCachedCustomer, getCachedCustomers } from '@/hooks/useCustomers';
-import { defineWrite } from '@/hooks/writeQueue';
+import { defineWrite, queuedPayloads, retryOnce } from '@/hooks/writeQueue';
 import {
   releaseWhatsAppConfirmation,
   supersedeWhatsAppConfirmation,
@@ -29,7 +30,6 @@ import {
   createAppointment,
   deleteAppointment,
   AuthError,
-  isRetryable,
   removeAppointmentPhoto,
   updateAppointment,
 } from '@/services/appointmentsApi';
@@ -41,7 +41,7 @@ import type {
   UpdateAppointmentInput,
 } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
-import { photosOf, type PhotoKind } from '@/utils/appointmentPhotos';
+import type { PhotoKind } from '@/utils/appointmentPhotos';
 import { appointmentTitle } from '@/utils/appointmentTitle';
 import { withQuotes } from '@/utils/quotes';
 import { minutesToTime, timeToMinutes } from '@/utils/dates';
@@ -109,7 +109,13 @@ function localAppointment(id: string, input: UpdateAppointmentInput, before?: Ap
       ? before.phone
       : undefined;
   const isSpecial = input.service === '特別事項';
-  const { quotesByPath, markOnly: _markOnly, customerNameBefore: _opened, ...fields } = input;
+  const {
+    quotesByPath,
+    markOnly: _markOnly,
+    customerNameBefore: _opened,
+    customerId: _customerId,
+    ...fields
+  } = input;
   // The booking as cached now: its photos may have changed since `before` was opened
   const current = before && (findCachedAppointment(before.id) ?? before);
   return {
@@ -145,45 +151,27 @@ type SavePayload = {
 };
 
 /**
- * A save queued by an app from before 報價 by photo carries the booking's
- * single `quote`, sent on every save (No show and 保留訂金 too): send it, by
- * the photo it was for, only when it differs from the booking's `before`.
- * (A cleared 報價 was left out, like an unchanged one, so it's not sent.)
+ * Without the 報價 typed for a photo no longer on the booking because of this
+ * phone (removed, or its upload failed) since the save was queued: the
+ * script would refuse the whole save for it.
  */
-export function withoutLegacyQuote(
-  input: UpdateAppointmentInput,
-  before?: Appointment
-): UpdateAppointmentInput {
-  const { quote, ...rest } = input as UpdateAppointmentInput & { quote?: number };
-  const first = before?.referencePhotos?.[0];
-  const was = (before as (Appointment & { quote?: number }) | undefined)?.quote;
-  if (quote == null || quote === was || !first || rest.quotesByPath) return rest;
-  return { ...rest, quotesByPath: { [first]: quote } };
-}
-
-/** Send once more if the first try may not have arrived (offline, timed out, lock busy). */
-function retryOnce<T>(send: () => Promise<T>): Promise<T> {
-  return send().catch((e: unknown) => {
-    if (!isRetryable(e)) throw e;
-    return send();
-  });
+function withoutGoneQuotes(input: UpdateAppointmentInput): UpdateAppointmentInput {
+  const byPath = input.quotesByPath;
+  if (!byPath || !Object.keys(byPath).some((path) => removedHere.has(path))) return input;
+  const kept = Object.entries(byPath).filter(([path]) => !removedHere.has(path));
+  return { ...input, quotesByPath: Object.fromEntries(kept) };
 }
 
 /** Show the save at once, while it's sent. */
 function showSave({ id, local, before }: SavePayload): void {
   if (!before) trackCreate(id);
-  setPendingAppointment(id, local);
+  setPendingAppointment(id, local, before ?? null);
 }
 
 const sendSave = defineWrite<SavePayload>('saveAppointment', {
-  restore: (payload) => {
-    // An edit queued before write ids: given one before its first send, so
-    // its retry can't overwrite an edit the other phone made meanwhile
-    if (payload.before && !payload.writeId) payload.writeId = randomId();
-    showSave(payload);
-  },
+  restore: showSave,
   run: async ({ id, input: queued, local, before, writeId }) => {
-    const input = withoutLegacyQuote(queued, before);
+    const input = withoutGoneQuotes(queued);
     if (before) {
       try {
         const realId = await sheetId(id);
@@ -202,7 +190,8 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         releaseWhatsAppConfirmation(local, settled);
       } catch (e) {
         if (e instanceof AuthError) throw e;
-        settleAppointment(id, { ...before, id });
+        // Back to the sheet's last copy (none, if its create failed), once no later save is pending
+        undoAppointment(id);
         withdrawWhatsAppConfirmation(local);
         reportFailure('儲存', local, e);
       }
@@ -212,6 +201,13 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
       // A first try can fail after the row was written (e.g. timed out); a resend
       // with the same 預約ID then answers with that row instead of adding another
       const saved = await retryOnce(() => createAppointment(input, id));
+      if (!saved) {
+        // Made, then deleted on the other phone before this resend: gone, not failed
+        settleCreate(id, null);
+        settleAppointment(id, null);
+        withdrawWhatsAppConfirmation(local);
+        return;
+      }
       if (saved.id !== id) realIds.set(id, saved.id);
       settleCreate(id, saved.id);
       // The sheet's phone for the customer, or none, as for edits
@@ -219,7 +215,7 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
     } catch (e) {
       if (e instanceof AuthError) throw e;
       settleCreate(id, null);
-      settleAppointment(id, null);
+      undoAppointment(id);
       withdrawWhatsAppConfirmation(local);
       reportFailure('新增', local, e);
     }
@@ -229,16 +225,17 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
 type DeletePayload = { id: string; apt: Appointment };
 
 const sendDelete = defineWrite<DeletePayload>('deleteAppointment', {
-  restore: ({ id }) => setPendingAppointment(id, null),
+  restore: ({ id, apt }) => setPendingAppointment(id, null, apt),
   run: async ({ id, apt }) => {
     try {
       const realId = await sheetId(id);
-      await deleteAppointment(realId);
+      // Safe to repeat: the script treats deleting a row that's gone as done
+      await retryOnce(() => deleteAppointment(realId));
       settleAppointment(realId, null);
       if (realId !== id) settleAppointment(id, null);
     } catch (e) {
       if (e instanceof AuthError) throw e;
-      settleAppointment(id, { ...apt, id });
+      undoAppointment(id);
       reportFailure('刪除', apt, e);
     }
   },
@@ -246,42 +243,27 @@ const sendDelete = defineWrite<DeletePayload>('deleteAppointment', {
 
 type PhotoPayload = { apt: Appointment; kind: PhotoKind; path: string; price?: number | null };
 
-/** Bookings whose older-app 報價 has been given to one of their uploads this launch. */
-const legacyQuoteGiven = new Set<string>();
-
-/**
- * An upload queued by an app from before 報價 by photo has no price, while
- * its booking's single 報價 (`quote`) has nowhere else to go now: give it to
- * the booking's first 參考作品, null to the rest (and to every upload when an
- * earlier photo is already on the booking). Changes the payload, saved with the outbox.
- */
-export function adoptLegacyQuote(payload: PhotoPayload): void {
-  const legacy = (payload.apt as Appointment & { quote?: number }).quote;
-  if (payload.price !== undefined || payload.kind !== 'reference' || legacy == null) return;
-  // The cache may not hold the booking yet at the first launch after an upgrade
-  const cached = findCachedAppointment(payload.apt.id);
-  const earlier = [...(cached ? photosOf(cached, 'reference') : []), ...photosOf(payload.apt, 'reference')]
-    .filter((p) => p !== payload.path);
-  payload.price = earlier.length === 0 && !legacyQuoteGiven.has(payload.apt.id) ? legacy : null;
-  legacyQuoteGiven.add(payload.apt.id);
-}
-
 const sendPhotoAdd = defineWrite<PhotoPayload>('addAppointmentPhoto', {
-  restore: (payload) => {
-    adoptLegacyQuote(payload);
-    const { apt, kind, path, price } = payload;
-    setPendingPhoto(apt.id, kind, path, 'add', price);
-  },
+  restore: ({ apt, kind, path, price }) => setPendingPhoto(apt.id, kind, path, 'add', price),
   run: async ({ apt, kind, path, price }) => {
     try {
       const realId = await sheetId(apt.id, true);
       // A new booking's 報價 has no other copy, so a dropped upload is tried again
       const base64 = await readPendingPhoto(path);
-      await retryOnce(() => addAppointmentPhoto(realId, kind, path, base64, price));
+      const added = await retryOnce(() => addAppointmentPhoto(realId, kind, path, base64, price));
+      if (!added) {
+        // Uploaded, then removed on the other phone before this resend: gone, not failed
+        removedHere.add(path);
+        undoPhoto(path, 'add');
+        discardPhoto(path);
+        return;
+      }
       markPhotoUploaded(path);
       settlePhoto(path, 'add');
     } catch (e) {
       if (e instanceof AuthError) throw e;
+      // Off the booking, so a save queued behind it drops its 報價 (withoutGoneQuotes)
+      removedHere.add(path);
       undoPhoto(path, 'add');
       discardPhoto(path);
       if (e !== CREATE_FAILED) reportFailure('上傳相片', apt, e);
@@ -293,7 +275,9 @@ const sendPhotoRemove = defineWrite<PhotoPayload>('removeAppointmentPhoto', {
   restore: ({ apt, kind, path }) => setPendingPhoto(apt.id, kind, path, 'remove', undefined, apt),
   run: async ({ apt, kind, path }) => {
     try {
-      await removeAppointmentPhoto(await sheetId(apt.id, true), kind, path);
+      const realId = await sheetId(apt.id, true);
+      // Safe to repeat: removing a photo that's gone is treated as done
+      await retryOnce(() => removeAppointmentPhoto(realId, kind, path));
       discardPhoto(path);
       settlePhoto(path, 'remove');
     } catch (e) {
@@ -324,11 +308,16 @@ export function addPhotos(
   });
 }
 
-/** Photos removed on this phone this launch, so a form drops their typed 報價. */
+/** Photos removed on this phone this launch (or whose upload failed), so their typed 報價 are dropped. */
 const removedHere = new Set<string>();
 
 export function wasRemovedHere(path: string): boolean {
   return removedHere.has(path);
+}
+
+/** Photos whose upload is still in the outbox, so their files must stay. */
+export function queuedUploadPaths(): string[] {
+  return queuedPayloads<PhotoPayload>('addAppointmentPhoto').map((payload) => payload.path);
 }
 
 /** Take a photo off a booking and move its file to Drive's trash, in the background. */
@@ -368,7 +357,7 @@ export function saveAppointment(input: UpdateAppointmentInput, before?: Appointm
 export function removeAppointment(apt: Appointment): void {
   const id = realIds.get(apt.id) ?? apt.id;
   supersedeWhatsAppConfirmation(id);
-  setPendingAppointment(id, null);
+  setPendingAppointment(id, null, apt);
   sendDelete({ id, apt });
   hapticWarning();
 }

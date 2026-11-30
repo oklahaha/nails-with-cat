@@ -33,18 +33,22 @@ describe('confirmationMessage', () => {
 });
 
 describe('canSendConfirmation', () => {
+  // The fixtures' bookings are on 2 Nov 2026
+  const TODAY = '2026-11-01';
+
   it('needs a phone and a customer booking', () => {
-    expect(canSendConfirmation(makeAppointment({ phone: '85291234567' }))).toBe(true);
-    expect(canSendConfirmation(makeAppointment({ phone: ' ' }))).toBe(false);
-    expect(canSendConfirmation(makeAppointment({ service: '特別事項', phone: '85291234567' }))).toBe(
+    expect(canSendConfirmation(makeAppointment({ phone: '85291234567' }), TODAY)).toBe(true);
+    expect(canSendConfirmation(makeAppointment({ phone: ' ' }), TODAY)).toBe(false);
+    expect(canSendConfirmation(makeAppointment({ service: '特別事項', phone: '85291234567' }), TODAY)).toBe(
       false
     );
   });
 
-  it('skips visits already done or missed', () => {
+  it('skips visits already done or missed, and bookings already past', () => {
     for (const status of ['已完成', 'No show']) {
-      expect(canSendConfirmation(makeAppointment({ phone: '85291234567', status }))).toBe(false);
+      expect(canSendConfirmation(makeAppointment({ phone: '85291234567', status }), TODAY)).toBe(false);
     }
+    expect(canSendConfirmation(makeAppointment({ phone: '85291234567' }), '2026-11-03')).toBe(false);
   });
 });
 

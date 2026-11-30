@@ -5,7 +5,8 @@ const mockRouter = {
   push: jest.fn(),
   canDismiss: jest.fn(() => false),
 };
-const mockLoad = jest.fn((_range: { from: string; to?: string }) => Promise.resolve([]));
+const LOADED = [{ id: 'a1' }, { id: 'a2' }, { id: 'a3' }];
+const mockLoad = jest.fn((_range: { from: string; to?: string }) => Promise.resolve(LOADED));
 const mockReloadCustomers = jest.fn(() => Promise.resolve());
 const mockFindAppointment = jest.fn((_id: string): object | undefined => ({}));
 const mockFindCustomer = jest.fn(
@@ -57,6 +58,23 @@ describe('openNotificationData', () => {
     openNotificationData({ appointmentId: 'a1', appointmentDate: '2026-11-20' });
     expect(mockRouter.navigate).toHaveBeenCalledWith('/appointments');
     expect(mockLoad).toHaveBeenCalledWith({ from: '2026-11-09' });
+    await flush();
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/appointment-details',
+      params: { id: 'a1' },
+    });
+  });
+
+  it("doesn't open a pushed booking the reload no longer has, though another list still holds it", async () => {
+    mockLoad.mockResolvedValueOnce([{ id: 'a2' }]);
+    openNotificationData({ appointmentId: 'a1', appointmentDate: '2026-11-20' });
+    await flush();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('opens a pushed booking from the cache when the reload fails', async () => {
+    mockLoad.mockRejectedValueOnce(new Error('offline'));
+    openNotificationData({ appointmentId: 'a1', appointmentDate: '2026-11-20' });
     await flush();
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/appointment-details',

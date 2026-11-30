@@ -7,13 +7,20 @@ AppState.addEventListener('change', (state) => {
   if (state !== 'active') leftForegroundAt = Date.now();
 });
 
+let changedElsewhereAt = 0;
+
+/** A push says the other phone changed something: reads already running may predate it. */
+export function noteRemoteChange(): void {
+  changedElsewhereAt = Date.now();
+}
+
 /**
  * Whether a request that started at `startedAt` began before the app last
- * left the foreground, so it may have read the sheet before changes made
- * meanwhile: a reload on returning shouldn't just join it.
+ * left the foreground, or before a push about a change, so it may have read
+ * the sheet before that change: a reload now shouldn't just join it.
  */
-export function startedBeforeBackground(startedAt: number): boolean {
-  return startedAt <= leftForegroundAt;
+export function mayBeStale(startedAt: number): boolean {
+  return startedAt <= leftForegroundAt || startedAt < changedElsewhereAt;
 }
 
 /**

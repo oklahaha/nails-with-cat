@@ -10,6 +10,8 @@ const mockApi = {
 };
 const mockAlert = jest.fn();
 const mockSettle = jest.fn();
+const mockUndo = jest.fn();
+const mockSetPending = jest.fn();
 const mockFindCached = jest.fn<(...args: unknown[]) => unknown>();
 const mockRemovePhoto = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
@@ -29,9 +31,10 @@ jest.mock('@/services/appointmentsApi', () => ({
 }));
 jest.mock('@/hooks/useAppointments', () => ({
   findCachedAppointment: (...args: unknown[]) => mockFindCached(...args),
-  setPendingAppointment: jest.fn(),
+  setPendingAppointment: (...args: unknown[]) => mockSetPending(...args),
   setPendingPhoto: jest.fn(),
   settleAppointment: (...args: unknown[]) => mockSettle(...args),
+  undoAppointment: (...args: unknown[]) => mockUndo(...args),
   settlePhoto: jest.fn(),
   undoPhoto: jest.fn(),
 }));
@@ -47,7 +50,7 @@ jest.mock('@/hooks/useCustomers', () => ({
   findCachedCustomer: () => undefined,
   getCachedCustomers: () => null,
 }));
-jest.mock('@/services/photoFiles', () => ({}));
+jest.mock('@/services/photoFiles', () => ({ discardPhoto: () => {} }));
 let mockStoredOutbox: string | null = null;
 jest.mock('@/utils/persistentStorage', () => ({
   readStored: () => mockStoredOutbox,
@@ -171,22 +174,6 @@ describe('appointment writes', () => {
     expect(mockAlert).not.toHaveBeenCalled();
   });
 
-  it("gives an older app's queued 報價 to the booking's first 參考作品 only", () => {
-    const { adoptLegacyQuote } = load();
-    const apt = { ...makeAppointment({ id: 'B1' }), quote: 380 };
-    const first = { apt, kind: 'reference' as const, path: 'p1' };
-    const second = { apt, kind: 'reference' as const, path: 'p2' };
-    const current = { apt, kind: 'reference' as const, path: 'p3', price: 450 };
-    [first, second, current].forEach(adoptLegacyQuote);
-    expect([first, second, current].map((p) => (p as { price?: number | null }).price)).toEqual([380, null, 450]);
-    // The booking's first photo uploaded before the upgrade: no later one takes the 報價
-    const { adoptLegacyQuote: adoptAgain } = load();
-    mockFindCached.mockReturnValueOnce(makeAppointment({ id: 'B1', referencePhotos: ['p0'] }));
-    const later = { apt, kind: 'reference' as const, path: 'p1' };
-    adoptAgain(later);
-    expect((later as { price?: number | null }).price).toBeNull();
-  });
-
   it('takes a resent edit\'s answer whole, so fields cleared since stay cleared', async () => {
     const { saveAppointment } = load();
     const before = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA', price: 300 });
@@ -211,28 +198,6 @@ describe('appointment writes', () => {
     expect(wasRemovedHere('p1')).toBe(false);
   });
 
-  it("gives no older-app 報價 when the queued booking already had a photo", () => {
-    const { adoptLegacyQuote } = load();
-    const apt = { ...makeAppointment({ id: 'B2', referencePhotos: ['p0'] }), quote: 380 };
-    const upload: { apt: typeof apt; kind: 'reference'; path: string; price?: number | null } = {
-      apt,
-      kind: 'reference',
-      path: 'p1',
-    };
-    adoptLegacyQuote(upload);
-    expect(upload.price).toBeNull();
-  });
-
-  it("sends an older outbox's single 報價 only when changed, for the photo it was for", () => {
-    const { withoutLegacyQuote } = load();
-    const before = { ...makeAppointment({ referencePhotos: ['p1', 'p2'] }), quote: 380 };
-    const legacy = (quote?: number) => ({ ...input, quote }) as typeof input;
-    // A No show replayed with the 報價 it had: nothing about 報價 is sent
-    expect(withoutLegacyQuote(legacy(380), before)).toEqual(input);
-    expect(withoutLegacyQuote(legacy(450), before)).toEqual({ ...input, quotesByPath: { p1: 450 } });
-    expect(withoutLegacyQuote(legacy(450))).toEqual(input);
-  });
-
   it('goes back to the booking as cached at save time when an edit fails', async () => {
     const { saveAppointment } = load();
     const opened = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA', referencePhotos: ['p1'], quotes: [380] });
@@ -245,8 +210,47 @@ describe('appointment writes', () => {
     mockFindCached.mockReset();
     mockApi.updateAppointment.mockReset();
 
-    const undone = mockSettle.mock.calls.at(-1)?.[1] as { quotes?: number[] };
-    expect(undone.quotes).toEqual([450]);
+    // The cache goes back to the copy it was given as `before`
+    const before = mockSetPending.mock.calls.at(-1)?.[2] as { quotes?: number[] };
+    expect(before.quotes).toEqual([450]);
+    expect(mockUndo).toHaveBeenCalledWith(opened.id);
+    expect(mockSettle).not.toHaveBeenCalled();
+  });
+
+  it('settles a resent create the other phone deleted meanwhile as gone, without an alert', async () => {
+    const { saveAppointment } = load();
+    mockApi.createAppointment.mockResolvedValueOnce(null);
+
+    const saved = saveAppointment(input);
+    await settle();
+
+    expect(mockSettle).toHaveBeenLastCalledWith(saved.id, null);
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it('resends a photo removal that got no answer', async () => {
+    const { removePhoto } = load();
+    mockRemovePhoto.mockRejectedValueOnce(new MockConnectionError('連線逾時')).mockResolvedValueOnce({});
+
+    removePhoto(makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA' }), 'reference', 'p1');
+    await settle();
+
+    expect(mockRemovePhoto).toHaveBeenCalledTimes(2);
+    expect(mockAlert).not.toHaveBeenCalled();
+  });
+
+  it('resends a delete that got no answer', async () => {
+    const { removeAppointment } = load();
+    mockApi.deleteAppointment
+      .mockRejectedValueOnce(new MockConnectionError('連線逾時'))
+      .mockResolvedValueOnce(undefined);
+
+    removeAppointment(makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA' }));
+    await settle();
+
+    expect(mockApi.deleteAppointment).toHaveBeenCalledTimes(2);
+    expect(mockUndo).not.toHaveBeenCalled();
+    expect(mockAlert).not.toHaveBeenCalled();
   });
 
   it('sends the customer the form opened with, though a reload renamed them in the cache', async () => {
@@ -293,22 +297,4 @@ describe('appointment writes', () => {
     expect(mockRelease).toHaveBeenCalledWith(local, expect.objectContaining({ phone: undefined }));
   });
 
-  it('gives an edit queued before write ids one before sending it', async () => {
-    const before = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA' });
-    mockStoredOutbox = JSON.stringify([
-      { seq: 1, kind: 'saveAppointment', payload: { id: before.id, input, local: before, before } },
-    ]);
-    mockApi.updateAppointment.mockResolvedValueOnce(before);
-    let resume!: () => void;
-    jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('./appointmentWrites');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      resume = require('./writeQueue').resumeWrites;
-    });
-    resume();
-    await settle();
-    mockStoredOutbox = null;
-    expect(mockApi.updateAppointment.mock.calls[0][2]).toEqual(expect.any(String));
-  });
 });

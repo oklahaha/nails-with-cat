@@ -9,7 +9,7 @@
 import { serviceColor } from '@/constants/services';
 import type { Appointment } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
-import { addDays, parseIsoDate, timeToMinutes, WEEKDAY_LABELS } from '@/utils/dates';
+import { addDays, parseIsoDate, studioInstant, WEEKDAY_LABELS } from '@/utils/dates';
 import { isCustomerBooking } from '@/utils/stats';
 
 import type { TodayWidgetAppointment, TodayWidgetProps } from './TodayWidget';
@@ -19,10 +19,9 @@ export const TIMELINE_DAYS = 7;
 
 export type TodayWidgetTimelineEntry = { date: Date; props: TodayWidgetProps };
 
+/** In Hong Kong time, so the widget moves on at the right moment wherever the phone is. */
 function startOf(apt: Appointment): Date {
-  const date = parseIsoDate(apt.date);
-  date.setMinutes(timeToMinutes(apt.time));
-  return date;
+  return studioInstant(apt.date, apt.time);
 }
 
 function toWidgetAppointment(apt: Appointment): TodayWidgetAppointment {
@@ -59,7 +58,7 @@ export function buildTodayWidgetTimeline(
     const dayBookings = bookings.filter((apt) => apt.date === day);
 
     // Today starts now; later days at midnight. Then one entry per start time.
-    const changes = [d === 0 ? now : parseIsoDate(day)];
+    const changes = [d === 0 ? now : studioInstant(day)];
     for (const apt of dayBookings) {
       const start = startOf(apt);
       if (start > changes[changes.length - 1]) changes.push(start);

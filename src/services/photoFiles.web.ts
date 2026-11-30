@@ -37,6 +37,9 @@ export function markPhotoUploaded(path: string): void {
   pending.delete(path);
 }
 
+/** Nothing outlives a page load here. */
+export function cleanPendingPhotos(_queuedPaths: string[]): void {}
+
 export async function saveDownloadedPhoto(
   path: string,
   size: PhotoSize,

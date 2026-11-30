@@ -7,6 +7,7 @@ import {
   isDayPick,
   minutesToTime,
   monthGrid,
+  studioInstant,
   studioTime,
   timeToMinutes,
 } from './dates';
@@ -74,5 +75,13 @@ describe('studioTime', () => {
     expect([hk.getDate(), hk.getHours(), hk.getMinutes(), hk.getSeconds()]).toEqual([24, 13, 0, 30]);
     // 20:00 UTC is already the next day in Hong Kong
     expect(studioTime(new Date(Date.UTC(2026, 10, 24, 20, 0))).getDate()).toBe(25);
+  });
+});
+
+describe('studioInstant', () => {
+  it('is the real moment of a Hong Kong wall-clock time, whatever the phone’s zone', () => {
+    expect(studioInstant('2026-11-24', '13:00').toISOString()).toBe('2026-11-24T05:00:00.000Z');
+    // Hong Kong midnight is the previous day in UTC
+    expect(studioInstant('2026-11-24').toISOString()).toBe('2026-11-23T16:00:00.000Z');
   });
 });

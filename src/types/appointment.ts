@@ -119,6 +119,11 @@ export type NewAppointmentInput = Partial<NailExtras> & {
   keepDeposit?: boolean;
   /** View — 特別事項 sends 備注; when omitted the script writes the customer's name */
   view?: string;
+  /**
+   * 顧客ID of the customer picked from the list: the script finds them by it,
+   * so a rename this phone hasn't loaded yet can't leave the booking unlinked
+   */
+  customerId?: string;
 };
 
 /** Payload for editing an appointment (Edit screen → API). */

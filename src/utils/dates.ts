@@ -1,5 +1,6 @@
 /**
- * Date helpers for YYYY-MM-DD strings in the device's local timezone.
+ * Date helpers for YYYY-MM-DD strings in the device's local timezone; today
+ * and real instants (studioInstant) are the studio's, in Hong Kong time.
  * Weeks start on Sunday, matching the AppSheet timetable.
  */
 
@@ -23,13 +24,15 @@ export function toIsoDate(date: Date): string {
 
 /** The studio's time zone: bookings are written in Hong Kong time. */
 const STUDIO_TIME_ZONE = 'Asia/Hong_Kong';
+let studioClock: Intl.DateTimeFormat | undefined;
 
 /**
  * `date` as a Date whose local fields read the studio's wall clock, so code using
  * getHours / toIsoDate gets Hong Kong time on a phone set to another zone.
  */
 export function studioTime(date: Date): Date {
-  const parts = new Intl.DateTimeFormat('en-US', {
+  // Made once: todayIsoDate runs during renders
+  studioClock ??= new Intl.DateTimeFormat('en-US', {
     timeZone: STUDIO_TIME_ZONE,
     hourCycle: 'h23',
     year: 'numeric',
@@ -38,13 +41,24 @@ export function studioTime(date: Date): Date {
     hour: 'numeric',
     minute: 'numeric',
     second: 'numeric',
-  }).formatToParts(date);
+  });
+  const parts = studioClock.formatToParts(date);
   const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   return new Date(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
 }
 
+/** The studio's date today, wherever the phone is: bookings' dates are Hong Kong dates. */
 export function todayIsoDate(): string {
-  return toIsoDate(new Date());
+  return toIsoDate(studioTime(new Date()));
+}
+
+/** Hong Kong has had no daylight saving since 1979, so its offset is fixed. */
+const STUDIO_UTC_OFFSET_MINUTES = 8 * 60;
+
+/** The moment the studio's clock reads `time` on `date`, as a real instant, wherever the phone is. */
+export function studioInstant(date: string, time = '00:00'): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 0, timeToMinutes(time) - STUDIO_UTC_OFFSET_MINUTES));
 }
 
 export function addDays(iso: string, days: number): string {
@@ -102,6 +116,11 @@ export function formatWeekTitle(iso: string): string {
       ? `${end.getDate()}日`
       : `${end.getMonth() + 1}月${end.getDate()}日`;
   return `${startText} – ${endText}`;
+}
+
+/** Whether `text` is a real time of day as HH:mm, 00:00 to 23:59 (Code.gs's TIME_PATTERN). */
+export function isTime(text: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
 }
 
 /** "HH:mm" → minutes since midnight. */

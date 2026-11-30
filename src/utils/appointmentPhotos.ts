@@ -6,7 +6,7 @@
  */
 import { usesNailExtras } from '@/constants/services';
 import { NO_SHOW, type Appointment } from '@/types/appointment';
-import { toIsoDate } from '@/utils/dates';
+import { studioTime, toIsoDate } from '@/utils/dates';
 import { randomId } from '@/utils/randomId';
 
 export type PhotoKind = 'reference' | 'finished';
@@ -61,9 +61,11 @@ export function showsFinishedPhotos(apt: Appointment, now = new Date()): boolean
   if (photosOf(apt, 'finished').length > 0) return true;
   if (!isCustomerRow(apt) || apt.status === NO_SHOW) return false;
   if (apt.status === '已完成') return true;
-  const today = toIsoDate(now);
+  // Hong Kong's date and clock, as the booking's are
+  const hk = studioTime(now);
+  const today = toIsoDate(hk);
   if (apt.date !== today) return apt.date < today;
-  const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const clock = `${String(hk.getHours()).padStart(2, '0')}:${String(hk.getMinutes()).padStart(2, '0')}`;
   return apt.time <= clock;
 }
 

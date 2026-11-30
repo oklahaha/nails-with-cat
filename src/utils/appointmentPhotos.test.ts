@@ -30,7 +30,8 @@ describe('newPhotoPath', () => {
 });
 
 describe('showsFinishedPhotos', () => {
-  const now = new Date(2026, 10, 2, 14, 30);
+  // 2 Nov 2026, 14:30 in Hong Kong, whatever zone the tests run in
+  const now = new Date('2026-11-02T14:30:00+08:00');
 
   it('starts at the booking time, before the hourly job marks it 已完成', () => {
     expect(showsFinishedPhotos(makeAppointment({ time: '14:00' }), now)).toBe(true);

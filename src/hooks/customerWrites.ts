@@ -18,7 +18,7 @@ import {
   settleCustomer,
   undoCustomer,
 } from '@/hooks/useCustomers';
-import { defineWrite } from '@/hooks/writeQueue';
+import { defineWrite, retryOnce } from '@/hooks/writeQueue';
 import {
   AuthError,
   createCustomer,
@@ -29,6 +29,7 @@ import type { Customer, CustomerInput, CustomerKey } from '@/types/customer';
 import { showAlert } from '@/utils/alert';
 import { todayIsoDate } from '@/utils/dates';
 import { sheetPhone } from '@/utils/phone';
+import { randomId } from '@/utils/randomId';
 
 function keyOf(customer: Customer): CustomerKey {
   return { id: customer.id || undefined, name: customer.name };
@@ -44,6 +45,10 @@ type SavePayload = {
   local: Customer;
   /** The customer before an edit; absent for a new one. */
   before?: Customer;
+  /** An add's id, the same for every send, so a resend is recognised. */
+  createId?: string;
+  /** An edit's id, the same for every send, so a resend isn't written over a later edit. */
+  writeId?: string;
 };
 
 /** Show the save at once, while it's sent. */
@@ -56,12 +61,18 @@ function showSave({ local, before }: SavePayload): void {
 }
 
 const sendSave = defineWrite<SavePayload>('saveCustomer', {
-  restore: showSave,
-  run: async ({ input, local, before }) => {
+  restore: (payload) => {
+    // Queued before these ids: given one before their first send from this version
+    if (payload.before) payload.writeId ??= randomId();
+    else payload.createId ??= randomId();
+    showSave(payload);
+  },
+  run: async ({ input, local, before, createId, writeId }) => {
     if (before) {
       const key = keyOf(before);
       try {
-        const saved = await updateCustomer(key, input);
+        // Safe to send twice: the writeId makes a resend answer the row as it is now
+        const saved = await retryOnce(() => updateCustomer(key, input, writeId));
         appointmentsCustomerChanged();
         settleCustomer(key, saved, local);
         setCachedCustomerPhone(before.name, before.phone, saved.phone);
@@ -80,7 +91,8 @@ const sendSave = defineWrite<SavePayload>('saveCustomer', {
     }
     const key = keyOf(local);
     try {
-      settleCustomer(key, await createCustomer(input), local);
+      // Null: added, then deleted on the other phone before this resend; gone, not failed
+      settleCustomer(key, await retryOnce(() => createCustomer(input, createId)), local);
     } catch (e) {
       if (e instanceof AuthError) throw e;
       undoCustomer(key);
@@ -94,7 +106,8 @@ const sendDelete = defineWrite<{ customer: Customer }>('deleteCustomer', {
   run: async ({ customer }) => {
     const key = keyOf(customer);
     try {
-      await deleteCustomer(key);
+      // Deleting a customer who's gone counts as done
+      await retryOnce(() => deleteCustomer(key));
       appointmentsCustomerChanged();
       settleCustomer(key, null);
     } catch (e) {
@@ -122,7 +135,12 @@ export function saveCustomer(input: CustomerInput, before?: Customer): Customer 
     if (input.source) local.source = input.source;
     else delete local.source;
   }
-  const payload = { input, local, before };
+  const payload = {
+    input,
+    local,
+    before,
+    ...(before ? { writeId: randomId() } : { createId: randomId() }),
+  };
   showSave(payload);
   sendSave(payload);
   return local;

@@ -3,7 +3,7 @@ import * as Linking from 'expo-linking';
 import { toLashStyle, usesLashStyle } from '@/constants/services';
 import type { Appointment } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
-import { formatDuration, parseIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { formatDuration, parseIsoDate, todayIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
 
 /** The studio's 明天預約提醒 template, sent from the 預約資料 list the day before. */
 export function reminderMessage(appointment: Appointment): string {
@@ -95,10 +95,12 @@ export function confirmationMessage(appointment: Appointment): string {
 }
 
 /** Whether to offer the confirmation message after saving: upcoming (預約) customer bookings with a phone. */
-export function canSendConfirmation(appointment: Appointment): boolean {
+export function canSendConfirmation(appointment: Appointment, today = todayIsoDate()): boolean {
   return (
     appointment.service !== '特別事項' &&
     appointment.status === '預約' &&
+    // An old booking edited (e.g. its 收費) isn't one to confirm
+    appointment.date >= today &&
     Boolean(appointment.phone?.trim())
   );
 }

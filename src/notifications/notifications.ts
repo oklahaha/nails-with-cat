@@ -30,6 +30,7 @@ import { Platform } from 'react-native';
 import { getSession } from '@/auth/session';
 import { findCachedAppointment, loadAppointments } from '@/hooks/useAppointments';
 import { findCachedCustomer, reloadCustomers } from '@/hooks/useCustomers';
+import { noteRemoteChange } from '@/hooks/useFocusReload';
 import { registerPushToken, setSenderPushToken } from '@/services/appointmentsApi';
 import type { Appointment } from '@/types/appointment';
 import { todayIsoDate } from '@/utils/dates';
@@ -109,25 +110,35 @@ export function scheduleLocalNotifications(appointments: Appointment[]): Promise
       lastScheduled = undefined;
       await ensureChannels(N);
       await N.cancelAllScheduledNotificationsAsync();
+      let complete = true;
       for (const n of list) {
         if (getSession() !== session) {
           await N.cancelAllScheduledNotificationsAsync();
           return;
         }
-        await N.scheduleNotificationAsync({
-          content: { title: n.title, body: n.body, data: n.data, sound: 'default' },
-          trigger: {
-            type: N.SchedulableTriggerInputTypes.DATE,
-            date: n.at,
-            channelId: CHANNEL_REMINDERS,
-          },
-        });
+        try {
+          await N.scheduleNotificationAsync({
+            content: { title: n.title, body: n.body, data: n.data, sound: 'default' },
+            trigger: {
+              type: N.SchedulableTriggerInputTypes.DATE,
+              date: n.at,
+              channelId: CHANNEL_REMINDERS,
+            },
+          });
+        } catch {
+          // One whose time just passed is skipped. Any other refusal (e.g. no permission
+          // yet) would refuse the rest too: stop, and the next sync tries them all again
+          if (n.at.getTime() > Date.now()) {
+            complete = false;
+            break;
+          }
+        }
       }
       if (getSession() !== session) {
         await N.cancelAllScheduledNotificationsAsync();
         return;
       }
-      lastScheduled = signature;
+      if (complete) lastScheduled = signature;
     })
     .catch(() => {
       // Ignored: the next sync schedules them again
@@ -195,19 +206,22 @@ export function openNotificationData(data: AppointmentNotificationData & PushDat
   if (data.appointmentDeleted) {
     showTab('/appointments');
   } else if (appointmentId && appointmentDate) {
+    noteRemoteChange();
     const today = todayIsoDate();
     // Upcoming: the same range the foreground sync is loading, so they share one call
     const range =
       appointmentDate >= today ? { from: today } : { from: appointmentDate, to: appointmentDate };
-    void openAfterReload(tap, '/appointments', () => loadAppointments(range), () =>
-      openAppointment(appointmentId)
-    );
+    void openAfterReload(tap, '/appointments', () => loadAppointments(range), (loaded) => {
+      // Another cached list may still hold a booking deleted since: trust the reload
+      if (!loaded || loaded.some((apt) => apt.id === appointmentId)) openAppointment(appointmentId);
+    });
   } else if (appointmentId) {
     // A reminder (or an old push without the date): only what's cached
     openAppointment(appointmentId);
   } else if (data.customerDeleted) {
     showTab('/customers');
   } else if (customerName) {
+    noteRemoteChange();
     void openAfterReload(tap, '/customers', reloadCustomers, () => {
       const customer = findCachedCustomer({ id: data.customerId, name: customerName });
       if (customer) {
@@ -238,20 +252,22 @@ function showTab(tab: '/appointments' | '/customers'): void {
  * something edited is cached with the old details. Skipped if another tap
  * came in, or the user opened or closed a screen meanwhile.
  */
-async function openAfterReload(
+async function openAfterReload<T>(
   tap: number,
   tab: '/appointments' | '/customers',
-  reload: () => Promise<unknown>,
-  open: () => void
+  reload: () => Promise<T>,
+  /** Gets what the reload returned, or undefined when it failed. */
+  open: (loaded: T | undefined) => void
 ): Promise<void> {
   showTab(tab);
   const modalOpen = router.canDismiss();
+  let loaded: T | undefined;
   try {
-    await reload();
+    loaded = await reload();
   } catch {
     // Offline: open what's cached, if anything
   }
-  if (tap === latestTap && router.canDismiss() === modalOpen) open();
+  if (tap === latestTap && router.canDismiss() === modalOpen) open(loaded);
 }
 
 /**

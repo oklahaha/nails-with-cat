@@ -18,7 +18,7 @@ jest.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 let mockStale = false;
 jest.mock('@/hooks/useFocusReload', () => ({
   useFocusReload: () => {},
-  startedBeforeBackground: () => mockStale,
+  mayBeStale: () => mockStale,
 }));
 
 type Cache = typeof import('./useAppointments');

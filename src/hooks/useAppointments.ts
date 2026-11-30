@@ -6,7 +6,8 @@ import {
   listFinishedPhotoAppointments,
   type ListAppointmentsOptions,
 } from '@/services/appointmentsApi';
-import { startedBeforeBackground, useFocusReload } from '@/hooks/useFocusReload';
+import { pendingWrites } from '@/hooks/pendingWrites';
+import { mayBeStale, useFocusReload } from '@/hooks/useFocusReload';
 import type { Appointment } from '@/types/appointment';
 import type { CustomerKey } from '@/types/customer';
 import { readStored, removeStored, writeStored } from '@/utils/persistentStorage';
@@ -113,7 +114,7 @@ export function loadAppointments(range: ListAppointmentsOptions): Promise<Appoin
 
 function fetchCached(key: string, load: () => Promise<Appointment[]>): Promise<Appointment[]> {
   const running = inflight.get(key);
-  if (running && startedBeforeBackground(running.startedAt)) {
+  if (running && mayBeStale(running.startedAt)) {
     // Run again once it's done, so its older answer can't land last
     return running.request.catch(() => {}).then(() => fetchCached(key, load));
   }
@@ -372,22 +373,45 @@ export function useLiveAppointment(id: string | undefined): Appointment | undefi
   return useSyncExternalStore(subscribeCache, snapshot, snapshot);
 }
 
+/** Writes still being sent per booking, and the copy the sheet last confirmed. */
+const pending = pendingWrites<Appointment>();
+
 /**
  * Show a save (`apt`) or delete (null) in every cached list at once, while
- * it's still being sent to Apps Script, so reloads keep showing it.
+ * it's still being sent to Apps Script, so reloads keep showing it. `before`
+ * is the booking as it was: null for a new one.
  */
-export function setPendingAppointment(id: string, apt: Appointment | null): void {
+export function setPendingAppointment(
+  id: string,
+  apt: Appointment | null,
+  before: Appointment | null = null
+): void {
+  pending.begin(id, before);
   localWrites.set(id, { apt, pending: true, at: Date.now() });
   applyToCache(id, apt);
 }
 
-/**
- * The write for `id` is done (or undone, after a failure): show `apt`, and
- * keep it over responses from reloads that started before now.
- */
-export function settleAppointment(id: string, apt: Appointment | null): void {
+/** Show `apt`, and keep it over responses from reloads that started before now. */
+function showSettled(id: string, apt: Appointment | null): void {
   localWrites.set(id, { apt, pending: false, at: Date.now() });
   applyToCache(id, apt);
+}
+
+/**
+ * The write for `id` is done: show the sheet's `apt`, unless a later write
+ * for the same booking is still being sent, which then stays shown.
+ */
+export function settleAppointment(id: string, apt: Appointment | null): void {
+  if (pending.settle(id, apt)) showSettled(id, apt);
+}
+
+/**
+ * The write for `id` failed. Once no later one is still being sent, go back
+ * to the booking as the sheet last confirmed it: none, if its create failed.
+ */
+export function undoAppointment(id: string): void {
+  const back = pending.undo(id);
+  if (back !== undefined) showSettled(id, back);
 }
 
 /**

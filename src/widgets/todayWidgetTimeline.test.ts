@@ -12,7 +12,8 @@ function hasNull(value: unknown): boolean {
 }
 
 describe('buildTodayWidgetTimeline', () => {
-  const now = new Date(2026, 10, 2, 9, 0);
+  // 09:00 in Hong Kong, whatever zone the tests run in
+  const now = new Date('2026-11-02T09:00:00+08:00');
 
   it('leaves next out, never null, once no booking is left', () => {
     const entries = buildTodayWidgetTimeline(

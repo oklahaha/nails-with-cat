@@ -42,7 +42,8 @@ function fileIn(where: 'pending' | 'cache', path: string, size: PhotoSize) {
 }
 
 function existing(path: string, size: PhotoSize): string | undefined {
-  for (const where of ['pending', 'cache'] as const) {
+  // The cache copy first: an uploaded photo's pending file goes at the next launch
+  for (const where of ['cache', 'pending'] as const) {
     const file = fileIn(where, path, size);
     if (file?.exists) return file.uri;
   }
@@ -63,8 +64,9 @@ export function savePickedPhoto(
   const full = fileIn('pending', path, 'full');
   const thumb = fileIn('pending', path, 'thumb');
   if (!full || !thumb) throw new Error('請更新 app 後再試');
-  new FS.File(picked.fullUri).copy(full);
-  new FS.File(picked.thumbUri).copy(thumb);
+  // copySync: copy() is async since expo-file-system 56, and the upload reads the file at once
+  new FS.File(picked.fullUri).copySync(full);
+  new FS.File(picked.thumbUri).copySync(thumb);
 }
 
 /** A photo waiting to upload, as base64. */
@@ -74,19 +76,37 @@ export async function readPendingPhoto(path: string): Promise<string> {
   return file.base64();
 }
 
-/** It's in Drive now, so the system may clear the local copy. */
+/**
+ * It's in Drive now, so the system may clear the local copy: it goes to the
+ * cache. The pending file stays until the next launch (cleanPendingPhotos),
+ * since SwiftUI's Image re-reads its file whenever it redraws.
+ */
 export function markPhotoUploaded(path: string): void {
   for (const size of ['full', 'thumb'] as const) {
     try {
       const from = fileIn('pending', path, size);
       const to = fileIn('cache', path, size);
-      if (from?.exists && to) {
-        if (!to.exists) from.copy(to);
-        from.delete();
-      }
+      if (from?.exists && to && !to.exists) from.copySync(to);
     } catch {
       // Only a local copy: it can be downloaded again
     }
+  }
+}
+
+/**
+ * Once a launch, before any upload runs: drop the pending files no queued
+ * upload needs (uploaded ones, and drafts of a form closed by a crash).
+ */
+export function cleanPendingPhotos(queuedPaths: string[]): void {
+  const dir = directory('pending');
+  if (!dir || !FS) return;
+  const keep = new Set(queuedPaths.flatMap((path) => [fileName(path, 'full'), fileName(path, 'thumb')]));
+  try {
+    for (const item of dir.list()) {
+      if (item instanceof FS.File && !keep.has(item.name)) item.delete();
+    }
+  } catch {
+    // Only leaves stray files until the next launch
   }
 }
 
