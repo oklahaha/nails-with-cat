@@ -15,30 +15,9 @@ describe('眼睫毛款式', () => {
     expect(lashStyle("service: '眼睫毛', lashStyle: '角蛋白'")).toBe('角蛋白');
   });
 
-  it('writes 嫁接睫毛 for a lash booking sent without one, matching the 收費 and Duration it was priced with', () => {
-    expect(lashStyle("service: '整甲 + 眼睫毛'")).toBe('嫁接睫毛');
-  });
-
-  it('leaves other services alone', () => {
+  it('leaves the cell alone when none is sent', () => {
+    expect(lashStyle("service: '整甲 + 眼睫毛'")).toBeNull();
     expect(lashStyle("service: '整甲'")).toBeNull();
-  });
-
-  it('refuses an edit without one to a booking already 角蛋白, rather than change its treatment', () => {
-    const kept = (fields: string, current: string) =>
-      () => call(`requireLashStyleKept_({ ${fields} }, '眼睫毛', '${current}')`);
-    // Not 請先更新 App 再儲存, which would hold the app's whole outbox
-    expect(kept("service: '眼睫毛'", '角蛋白')).toThrow('此預約已改為角蛋白');
-    expect(kept("service: '眼睫毛'", '')).not.toThrow();
-    expect(kept("service: '眼睫毛'", '嫁接睫毛')).not.toThrow();
-    expect(kept("service: '眼睫毛', lashStyle: '嫁接睫毛'", '角蛋白')).not.toThrow();
-    // An older app's copy may predate the 角蛋白 and name another service: refused too
-    expect(kept("service: '整甲'", '角蛋白')).toThrow('此預約已改為角蛋白');
-    // The app sends '' for other services: a deliberate change, allowed
-    expect(kept("service: '整甲', lashStyle: ''", '角蛋白')).not.toThrow();
-  });
-
-  it('ignores a style left on a booking since changed to another service', () => {
-    expect(() => call("requireLashStyleKept_({ service: '眼睫毛' }, '整甲', '角蛋白')")).not.toThrow();
   });
 
   it('skips a blank style on a sheet without the column, but needs it for a real one', () => {

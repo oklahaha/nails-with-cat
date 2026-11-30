@@ -13,12 +13,15 @@ function fixture() {
     iss: 'https://accounts.google.com', email_verified: 'true', exp: Date.now() / 1000 + 3600 };
   const fetch = jest.fn(() => ({ getResponseCode: () => 200,
     getContentText: () => JSON.stringify(claims) }));
+  // Set to make PropertiesService reads fail, as its quota or an outage can
+  const failing = { key: (_key: string) => false, all: false };
+  const unavailable = () => { throw new Error('Service unavailable: properties'); };
   const context = createContext({
     PropertiesService: { getScriptProperties: () => ({
-      getProperty: (key: string) => props[key] ?? null,
+      getProperty: (key: string) => (failing.key(key) ? unavailable() : props[key] ?? null),
       setProperty: (key: string, value: string) => { props[key] = value; },
       deleteProperty: (key: string) => { delete props[key]; },
-      getProperties: () => ({ ...props }),
+      getProperties: () => (failing.all ? unavailable() : { ...props }),
     }) },
     Utilities: { getUuid: randomUUID, DigestAlgorithm: { SHA_256: 'sha256' },
       computeDigest: (_algorithm: string, value: string) => createHash('sha256').update(value).digest(),
@@ -29,7 +32,12 @@ function fixture() {
   runInContext(readFileSync(join(__dirname, 'Code.gs'), 'utf8'), context);
   // Apps Script globals are exercised through its native script interface.
   const call = (expression: string) => runInContext(expression, context);
-  return { props, claims, fetch, context, call };
+  return { props, claims, fetch, context, call, failing };
+}
+
+/** A stored session for the operator, still good unless `fields` say otherwise. */
+function session(fields: object = {}) {
+  return JSON.stringify({ email: 'operator@example.test', expiresAt: Date.now() + 864e5, generation: '1', ...fields });
 }
 
 describe('server authentication and push revocation', () => {
@@ -84,6 +92,77 @@ describe('server authentication and push revocation', () => {
     f.props.PUSH_TOKENS = JSON.stringify({ 'ExponentPushToken[legacy]': {} });
     f.call("sendChangePush_('dummy', 'dummy', {}, '')");
     expect(f.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('PropertiesService failures', () => {
+  it('reads as an ordinary error, not Unauthorized, so the app doesn’t sign out', () => {
+    const f = fixture();
+    f.call("var issued = createSession_('dummy-id-token').session");
+    f.failing.key = (key) => key.startsWith('SESSION:');
+    expect(() => f.call('checkToken_(issued.token)')).toThrow('Service unavailable');
+    // A corrupt session is no session
+    f.failing.key = () => false;
+    const key = Object.keys(f.props).find((k) => k.startsWith('SESSION:'))!;
+    f.props[key] = '{';
+    expect(() => f.call('checkToken_(issued.token)')).toThrow('Unauthorized');
+  });
+
+  it('cleans up at sign-in from one read, deleting only the sessions found stale', () => {
+    const f = fixture();
+    Object.assign(f.props, {
+      'SESSION:live': session(),
+      'SESSION:expired': session({ expiresAt: Date.now() - 1 }),
+      'SESSION:revoked': session({ generation: '0' }),
+      'SESSION:removed': session({ email: 'removed@example.test' }),
+      'SESSION:corrupt': '{',
+    });
+    // A re-read of each session that failed once counted as signed out
+    f.failing.key = (key) => key.startsWith('SESSION:');
+    f.call("createSession_('dummy-id-token')");
+    const sessions = Object.keys(f.props).filter((k) => k.startsWith('SESSION:'));
+    expect(sessions).toHaveLength(2);
+    expect(sessions).toContain('SESSION:live');
+
+    // Nothing read, nothing deleted
+    f.failing.all = true;
+    expect(() => f.call("createSession_('dummy-id-token')")).toThrow('Service unavailable');
+    expect(Object.keys(f.props).filter((k) => k.startsWith('SESSION:'))).toEqual(sessions);
+  });
+
+  it('prunes push tokens only for sessions read and found stale', () => {
+    const f = fixture();
+    f.call("var issued = createSession_('dummy-id-token').session; var principal = checkToken_(issued.token)");
+    f.props['SESSION:expired'] = session({ expiresAt: Date.now() - 1 });
+    f.props.PUSH_TOKENS = JSON.stringify({
+      'ExponentPushToken[live]': { sessionKey: f.call('principal.key') },
+      'ExponentPushToken[expired]': { sessionKey: 'SESSION:expired' },
+      'ExponentPushToken[signedOut]': { sessionKey: 'SESSION:gone' },
+      'ExponentPushToken[legacy]': {},
+    });
+    f.failing.key = (key) => key.startsWith('SESSION:');
+    f.call("registerPushToken_({ pushToken: 'ExponentPushToken[new]' }, principal)");
+    expect(Object.keys(JSON.parse(f.props.PUSH_TOKENS)).sort()).toEqual([
+      'ExponentPushToken[live]',
+      'ExponentPushToken[new]',
+    ]);
+
+    const before = f.props.PUSH_TOKENS;
+    f.failing.all = true;
+    expect(() => f.call("registerPushToken_({ pushToken: 'ExponentPushToken[other]' }, principal)")).toThrow(
+      'Service unavailable'
+    );
+    expect(f.props.PUSH_TOKENS).toBe(before);
+  });
+
+  it('pushes to the phones judged from one read, though reading a session alone would fail', () => {
+    const f = fixture();
+    f.call("var issued = createSession_('dummy-id-token').session");
+    f.call("registerPushToken_({ pushToken: 'ExponentPushToken[live]' }, checkToken_(issued.token))");
+    f.failing.key = (key) => key.startsWith('SESSION:');
+    f.fetch.mockClear();
+    f.call("sendChangePush_('dummy', 'dummy', {}, '')");
+    expect(f.fetch).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -19,6 +19,7 @@ type Script = {
     headers: string[]
   ) => { source: string | undefined; needsColumn: boolean };
   ensureSourceColumn_: (sheet: FakeSheet, headers: string[]) => string[];
+  parseAppointmentInput_: (input: Record<string, unknown>) => { time: string; customerId: string };
 };
 
 /** Just the parts of an Apps Script Sheet that ensureSourceColumn_ uses, recording writes. */
@@ -73,6 +74,25 @@ describe('Code.gs sheet parsers', () => {
     // Runs past midnight: not over on its own day
     expect(script.hasEnded_('2026-11-04', '23:00', '01:00', '2026-11-04', '23:59')).toBe(false);
     expect(script.hasEnded_('2026-11-05', '14:00', '16:00', '2026-11-04', '23:59')).toBe(false);
+    // An End Time that's no real time can't end a booking on its own day
+    expect(script.hasEnded_('2026-11-04', '14:00', '19:99', '2026-11-04', '20:00')).toBe(false);
+  });
+
+  it('takes only real times of day for a booking', () => {
+    const parse = (time: string) => () =>
+      script.parseAppointmentInput_({ customerName: 'a', date: '2026-12-01', time, service: '整甲' });
+    expect(parse('00:00')).not.toThrow();
+    expect(parse('23:59')).not.toThrow();
+    for (const time of ['24:00', '12:60', '29:99', '9:30', '0930']) {
+      expect(parse(time)).toThrow('time must be HH:mm');
+    }
+  });
+
+  it('keeps the 顧客ID sent, except on a 特別事項, which has no customer', () => {
+    const base = { customerName: '陳太', date: '2026-12-01', time: '10:00' };
+    expect(script.parseAppointmentInput_({ ...base, service: '整甲', customerId: ' c1 ' }).customerId).toBe('c1');
+    expect(script.parseAppointmentInput_({ ...base, service: '整甲' }).customerId).toBe('');
+    expect(script.parseAppointmentInput_({ ...base, service: '特別事項', customerId: 'c1' }).customerId).toBe('');
   });
 
   it('writes 來源 only when sent, and asks for the column when it is missing', () => {

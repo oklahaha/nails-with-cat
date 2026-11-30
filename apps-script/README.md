@@ -65,7 +65,25 @@ New customers can record how they found the studio (朋友介紹, Instagram, 小
 
 眼睫毛 and 整甲 + 眼睫毛 bookings record 嫁接睫毛 or 角蛋白 in an **眼睫毛款式** column of **預約資料** (anywhere: columns are found by header). Unlike 來源, the script doesn't add it: before deploying this `Code.gs`, check the header is spelled exactly `眼睫毛款式` in the sheet `SPREADSHEET_ID` points at (the test copy and the real sheet). Lists and other services' saves work without it, but every lash booking save fails with 「預約資料沒有「眼睫毛款式」欄」. Blank cells on older rows read as 嫁接睫毛.
 
-This app writes format 3, which a format-2-only script refuses (so a rolled-back script can't drop the style); this script also takes 2 from the TestFlight build from before 眼睫毛款式, which sends no style, which the script writes as 嫁接睫毛, the style it priced, so it can keep saving, except edits to a booking already 角蛋白, which it refuses (此預約已改為角蛋白…): the app undoes and reports just that edit, and later writes carry on. An app on another format holds its writes until both match. Apps from before the format check (the build in use before 報價 by photo) can't hold them: their writes refused by the new script are lost, so redeploy while neither phone has unsent changes, then reopen the app on both phones.
+The app sends the style with every booking save (blank for other services, clearing a leftover style). A save without one, such as a No show or 保留訂金 mark, leaves the cell as it is.
+
+## Resent writes (write format 5)
+
+The app sends a write again when no answer came back, and resends at launch whatever a closed app left unsent, so every write is safe to receive twice. With this script and the app that writes format 5, that covers writes the other phone has undone meanwhile:
+
+- A resent booking create after the booking was deleted adds no row, and a resent photo upload after the photo was removed adds no `相片` row; both answer `{ deleted: true }`. If the removal lands while the resent upload is writing its file to Drive, that file is left in the photo folder with no `相片` row, as when a booking is deleted during an upload. The app on format 4 is answered as before.
+- A resent customer add (it carries a `createId`) answers with the customer that add made, found by 顧客ID, as they are now (renamed since or not), or `{ deleted: true }` if they've been deleted since, even when someone else has their name now. Only on a 顧客 tab without a 顧客ID column does it go by name.
+- A resent customer edit (it carries a `writeId`) is applied once, as booking edits are, and answers with the customer as the sheet has them, marked `repeated`.
+
+The script keeps what it needs in script properties it writes itself (don't add or edit them), each holding its newest 300 entries (250 for customer adds, to stay under a property's 9 KB). Three are new:
+
+- `DELETED_APPOINTMENT_IDS`: the 預約ID of deleted bookings, only the 22-character ones a create can resend (not old numeric ids).
+- `REMOVED_PHOTO_IDS`: the 22-character id at the start of each removed photo's file name (not the whole path, to stay under a property's 9 KB).
+- `CUSTOMER_CREATE_RECEIPTS`: each customer add's `createId` and the 顧客ID it gave them.
+
+`WRITE_RECEIPTS`, which booking edits already used, now holds customer edits' write ids too.
+
+Redeploy this `Code.gs` (see "Updating the code") **before** installing the app update. The script takes formats 3, 4 and 5, so the app already on the phones (format 3 or 4) keeps working with it, customer edits included (format-3 builds still send `updateCustomer`), while the updated app checks the script's `writeFormats` through `ping` and holds every booking and photo write until the script takes 5. Builds older than format 3 can no longer save bookings or photos.
 
 ## Marking finished bookings 已完成
 

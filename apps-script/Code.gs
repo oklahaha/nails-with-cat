@@ -9,6 +9,8 @@
  *   GOOGLE_CLIENT_IDS comma-separated accepted OAuth audiences
  *   AUTH_GENERATION increment to revoke all sessions and push grants
  *   PUSH_TOKENS      set by the script: devices to tell about booking changes
+ *   WRITE_RECEIPTS, DELETED_APPOINTMENT_IDS, REMOVED_PHOTO_IDS, CUSTOMER_CREATE_RECEIPTS
+ *                    set by the script: recent ids, so a resent write is applied once
  *   ANALYSIS_SPREADSHEET_ID  optional: the results of analysis/, read-only here
  *
  * Endpoints (all responses are JSON: { ok: true, ... } or { ok: false, error }):
@@ -19,15 +21,17 @@
  *   POST body (text/plain JSON): { token, action: 'createAppointment', id?, appointment: {...} }
  *   POST body (text/plain JSON): { token, action: 'updateAppointment', id, appointment: {...} }
  *   POST body (text/plain JSON): { token, action: 'deleteAppointment', id }
- *   POST body (text/plain JSON): { token, action: 'createCustomer', customer: { name, phone } }
- *   POST body (text/plain JSON): { token, action: 'updateCustomer', key: { id, name }, customer: { name, phone } }
+ *   POST body (text/plain JSON): { token, action: 'createCustomer', createId?, customer: { name, phone } }
+ *   POST body (text/plain JSON): { token, action: 'updateCustomerKeep', writeId?, key: { id, name }, customer: { name, phone } }
  *   POST body (text/plain JSON): { token, action: 'deleteCustomer', key: { id, name } }
  *   POST body (text/plain JSON): { token, action: 'registerPushToken', pushToken, platform, device }
  *
  * The app may send its writes twice (it resends what a closed app left
  * unsent), so repeating one is harmless: a create carries the new 預約ID and
  * returns the row already holding it, and deleting a booking or customer
- * that's gone counts as done.
+ * that's gone counts as done. A resent create of a booking, photo or customer
+ * deleted since answers { deleted: true } and adds no row (bookings and
+ * photos from write format 5), and an edit's writeId applies it once.
  *
  * Booking and customer writes may carry the sender's `pushToken`: every other
  * registered device then gets a push message about the change (see sendChangePush_).
@@ -101,17 +105,7 @@ const FLAG_COL = {
 /** 延長 values, as the app's EXTENSION_OPTIONS. */
 const EXTENSION_OPTIONS = ['不延長', '幾隻', '全手'];
 
-/**
- * 延長 for the app: the option as `extensionLevel`. App versions from before
- * 幾隻 read `extension` as a flag and send it back as it came on status and
- * deposit saves, so it's the option when on (truthy, and kept) and false when off.
- */
-function putExtension_(apt, level) {
-  apt.extension = level === '幾隻' || level === '全手' ? level : false;
-  apt.extensionLevel = level;
-}
-
-/** A 延長 cell or input as an option; TRUE / FALSE (older rows and app versions) as 全手 / 不延長. */
+/** A 延長 cell or input as an option; TRUE / FALSE (older rows) as 全手 / 不延長. */
 function toExtension_(value) {
   if (value === true || String(value).trim().toUpperCase() === 'TRUE') return '全手';
   if (value === false || String(value).trim().toUpperCase() === 'FALSE') return '不延長';
@@ -143,9 +137,6 @@ const COMPLETE_LOOKBACK_DAYS = 30;
 const SPECIAL_SERVICE = '特別事項';
 // Priced from the customer's last full set (topUpPrice.ts)
 const TOP_UP_SERVICES = ['補甲', '補眼睫毛'];
-// Services with 眼睫毛款式, and the style blank rows read as (LASH_STYLE_OPTIONS in services.ts)
-const LASH_SERVICES = ['眼睫毛', '整甲 + 眼睫毛'];
-const DEFAULT_LASH_STYLE = '嫁接睫毛';
 // The app's NO_SHOW 狀態
 const NO_SHOW_STATUS = 'No show';
 
@@ -160,33 +151,14 @@ const DEFAULT_COUNTRY_CODE = '852';
 
 /**
  * The booking and photo write formats this script accepts (WRITE_FORMAT in
- * appointmentsApi.ts), bumped when it changes: 2 is 報價 by photo and 延長's
- * three options, 3 adds 眼睫毛款式, 4 adds customerNameBefore (2 and 3 are
- * still taken from builds before it, which send none and write as before). 2 is still taken from the TestFlight build
- * before 眼睫毛款式, whose missing style is written as 嫁接睫毛, the style it
- * priced; a format-2-only script refuses 3, so the new app never saves a
- * 角蛋白's price without its style. The app checks them through ping before
- * writing, and writes in another format are refused, so a phone and script on
- * different versions can't half-save.
+ * appointmentsApi.ts), bumped when it changes: 3 sends 眼睫毛款式, 4 adds
+ * customerNameBefore, 5 means the app understands a { deleted: true } answer to a
+ * resent create or upload. 3 and 4 are the builds the phones may still run, taken
+ * (with the answers they always got) until their update ships. The app checks them
+ * through ping before writing, and writes in another format are refused, so a phone
+ * and script on different versions can't half-save.
  */
-const WRITE_FORMATS = [2, 3, 4];
-
-/**
- * An app from before 眼睫毛款式 sends none, which parseAppointmentInput_ writes as
- * 嫁接睫毛, the style it priced. On a booking already 角蛋白 (an older app's No show
- * or 保留訂金, or its edit queued before updating) that would quietly change the
- * treatment, so the save is refused: not with requireWriteFormat_'s message, which
- * makes the app hold its whole outbox, but as an ordinary failure, undone and reported.
- */
-function requireLashStyleKept_(input, currentService, currentStyle) {
-  // The app sends a style on every edit ('' for other services), so none means an
-  // older app, whatever service it sends: its copy may predate the 角蛋白. A style
-  // left on a booking since changed to another service no longer applies
-  if (input.lashStyle == null && LASH_SERVICES.indexOf(String(currentService || '').trim()) !== -1 &&
-      currentStyle && currentStyle !== DEFAULT_LASH_STYLE) {
-    throw new Error('此預約已改為' + currentStyle + '，未能儲存這次修改，請更新 App 後再改');
-  }
-}
+const WRITE_FORMATS = [3, 4, 5];
 
 function requireWriteFormat_(body) {
   if (WRITE_FORMATS.indexOf(Number(body.format)) === -1) throw new Error('請先更新 App 再儲存');
@@ -203,8 +175,7 @@ function doGet(e) {
 
     switch (params.action) {
       case 'ping':
-        // writeFormat stays 2 for the build before 眼睫毛款式, which checks for exactly that
-        return { spreadsheetName: openSpreadsheet_().getName(), writeFormat: 2, writeFormats: WRITE_FORMATS };
+        return { spreadsheetName: openSpreadsheet_().getName(), writeFormats: WRITE_FORMATS };
       case 'listAppointments':
         return { appointments: listAppointments_(params.from, params.to) };
       case 'listCustomers':
@@ -238,7 +209,9 @@ function doPost(e) {
     switch (body.action) {
       case 'createAppointment': {
         requireWriteFormat_(body);
-        const result = createAppointment_(body.appointment || {}, body.id);
+        const result = createAppointment_(body.appointment || {}, body.id, Number(body.format));
+        // Deleted since it first landed: nothing written, nothing to tell
+        if (result.deleted) return { deleted: true };
         // A repeated create (the app resending after a restart) changed nothing
         if (result.created) notifyAppointmentChange_('create', result.appointment, body.pushToken);
         return { appointment: result.appointment };
@@ -258,21 +231,29 @@ function doPost(e) {
       }
       case 'addAppointmentPhoto':
         requireWriteFormat_(body);
-        return addAppointmentPhoto_(body.id, body.kind, body.path, body.base64, body.price);
+        return addAppointmentPhoto_(body.id, body.kind, body.path, body.base64, body.price, Number(body.format));
       case 'removeAppointmentPhoto':
         requireWriteFormat_(body);
         return removeAppointmentPhoto_(body.id, body.kind, body.path);
       case 'createCustomer': {
-        const result = createCustomer_(body.customer || {});
+        // 22 letters and digits, from apps that send one; anything else is ignored
+        const createId =
+          typeof body.createId === 'string' && /^[A-Za-z0-9]{22}$/.test(body.createId) ? body.createId : null;
+        const result = createCustomer_(body.customer || {}, createId);
+        // Deleted since it was first added: nothing written, nothing to tell
+        if (result.deleted) return { deleted: true };
         // A repeated create (the app resending after a restart) changed nothing
         if (result.created) notifyCustomerChange_('create', result.customer, body.pushToken);
         return { customer: result.customer };
       }
-      // updateCustomerKeep: apps that send `keep` (older ones still send updateCustomer)
+      // updateCustomerKeep is named for `keep`, so a script from before it refuses the edit
+      // rather than ignore keep; format-3 builds, from before keep, still send updateCustomer
       case 'updateCustomer':
       case 'updateCustomerKeep': {
-        const updated = updateCustomer_(body.key || {}, body.customer || {});
-        notifyCustomerChange_('update', updated, body.pushToken);
+        const writeId = /^[A-Za-z0-9]{1,40}$/.test(String(body.writeId || '')) ? body.writeId : null;
+        const updated = updateCustomer_(body.key || {}, body.customer || {}, writeId);
+        // A resend already saved (`repeated`, kept for the app) changed nothing to tell
+        if (!updated.repeated) notifyCustomerChange_('update', updated, body.pushToken);
         return { customer: updated };
       }
       case 'deleteCustomer': {
@@ -322,13 +303,27 @@ function sessionKey_(token) {
   );
 }
 
-function sessionAt_(key) {
+/**
+ * The session a SESSION: property's value holds if it's still good, else null:
+ * missing, corrupt, expired, revoked (AUTH_GENERATION) or its email no longer allowed.
+ */
+function liveSession_(json, generation, allowed) {
+  let session;
   try {
-    const session = JSON.parse(PropertiesService.getScriptProperties().getProperty(key) || 'null');
-    if (!session || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now() || session.generation !== authGeneration_() ||
-        authList_('ALLOWED_EMAILS').indexOf(session.email) === -1) return null;
-    return session;
-  } catch (err) { return null; }
+    session = JSON.parse(json || 'null');
+  } catch (err) {
+    return null;
+  }
+  if (!session || !Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now() ||
+      session.generation !== generation || allowed.indexOf(session.email) === -1) return null;
+  return session;
+}
+
+// A PropertiesService failure stays an ordinary error, which the app reports
+// without signing out: only what was read and found stale counts as no session
+function sessionAt_(key) {
+  return liveSession_(PropertiesService.getScriptProperties().getProperty(key), authGeneration_(),
+    authList_('ALLOWED_EMAILS'));
 }
 
 const SESSION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -367,10 +362,13 @@ function createSession_(idToken) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    // Judged from this one read, so a failed re-read can't delete a live session
     const all = props.getProperties();
+    const generation = authGeneration_();
+    const allowed = authList_('ALLOWED_EMAILS');
     const active = Object.keys(all).filter(function (key) {
       if (key.indexOf('SESSION:') !== 0) return false;
-      if (!sessionAt_(key)) { props.deleteProperty(key); return false; }
+      if (!liveSession_(all[key], generation, allowed)) { props.deleteProperty(key); return false; }
       return true;
     });
     if (active.length >= 60) throw new Error('Session limit reached; revoke unused sessions');
@@ -503,7 +501,8 @@ function toAppointment_(row, customers, tz, photos) {
   const lashStyle = cellText_(row, COL.lashStyle);
   if (lashStyle) apt.lashStyle = lashStyle;
   const extensionText = cellText_(row, COL.extension);
-  if (extensionText) putExtension_(apt, toExtension_(row.values[COL.extension]) || extensionText);
+  // The app reads 延長's option as extensionLevel (`extension` was an older app's flag)
+  if (extensionText) apt.extensionLevel = toExtension_(row.values[COL.extension]) || extensionText;
   Object.keys(FLAG_COL).forEach(function (key) {
     const col = FLAG_COL[key];
     if (cellText_(row, col)) apt[key] = toBoolean_(row.values[col]);
@@ -683,7 +682,7 @@ function readTable_(sheet) {
  * the first match to the last. Rows are mostly in booking order, so that
  * block is small; a stray match far away only makes it bigger, never wrong.
  */
-function readTableInDateRange_(sheet, from, to, tz) {
+function readTableInDateRange_(sheet, from, to, tz, attempt) {
   const lastRow = sheet.getLastRow();
   const lastCol = sheet.getLastColumn();
   if (lastRow < 1 || lastCol < 1) return { headers: [], rows: [] };
@@ -732,12 +731,46 @@ function readTableInDateRange_(sheet, from, to, tz) {
   }
   if (first === -1) return { headers: headers, rows: [] };
 
-  const block = sheet.getRange(first + 2, 1, last - first + 1, lastCol);
+  attempt = attempt || 1;
+  const block = readBlock_(sheet, first + 2, last + 2, lastCol, attempt < 3);
+  if (attempt < 3 && blockMoved_(block, idCol, ids, first)) {
+    return readTableInDateRange_(sheet, from, to, tz, attempt + 1);
+  }
   return {
     headers: headers,
-    rows: toRows_(headers, block.getValues(), block.getDisplayValues()),
+    rows: toRows_(headers, block.values, block.display),
     firstRow: first + 2,
   };
+}
+
+/**
+ * Whole rows `first` to `last` (1-based), read by number after a column scan.
+ * Display strings first: the values, read last, are what blockMoved_ checks
+ * against the scan, which so covers both reads. Null, while `retry`, if the
+ * read fails: rows deleted since the scan shrink the grid, and Sheets refuses
+ * a range that now ends past it.
+ */
+function readBlock_(sheet, first, last, width, retry) {
+  try {
+    const range = sheet.getRange(first, 1, last - first + 1, width);
+    const display = range.getDisplayValues();
+    return { display: display, values: range.getValues() };
+  } catch (e) {
+    if (!retry) throw e;
+    return null;
+  }
+}
+
+/**
+ * Whether a readBlock_ block couldn't be read or no longer holds the 預約ID a
+ * column scan found from `offset` on. Reads aren't locked, so a row deleted
+ * between the two moves them; callers then read again, twice at most, and use
+ * the last read.
+ */
+function blockMoved_(block, idCol, ids, offset) {
+  return !block || block.values.some(function (row, k) {
+    return String(row[idCol]).trim() !== String(ids[offset + k][0]).trim();
+  });
 }
 
 function toRows_(headers, values, display) {
@@ -759,6 +792,9 @@ function toRows_(headers, values, display) {
 // Write
 // ---------------------------------------------------------------------------
 
+/** A real time of day as HH:mm, 00:00 to 23:59. */
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 /** Validate and normalize the appointment fields shared by create and update. */
 function parseAppointmentInput_(input) {
   const customerName = String(input.customerName || '').trim();
@@ -768,12 +804,15 @@ function parseAppointmentInput_(input) {
 
   if (!customerName && service !== SPECIAL_SERVICE) throw new Error('customerName is required');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('date must be YYYY-MM-DD');
-  if (!/^\d{2}:\d{2}$/.test(time)) throw new Error('time must be HH:mm');
+  if (!TIME_PATTERN.test(time)) throw new Error('time must be HH:mm');
   if (!service) throw new Error('service is required');
 
   const durationMinutes = toNumber_(input.durationMinutes);
   return {
     customerName: customerName,
+    // The 顧客ID of the customer picked in the form, '' without one (特別事項 has no customer)
+    customerId:
+      input.customerId != null && service !== SPECIAL_SERVICE ? String(input.customerId).trim() : '',
     date: date,
     time: time,
     service: service,
@@ -792,14 +831,7 @@ function parseAppointmentInput_(input) {
           ? customerName
           : null,
     complexDesign: input.complexDesign != null ? String(input.complexDesign).trim() : null,
-    // A lash booking sent without one (an edit queued before 眼睫毛款式) was priced and
-    // timed as 嫁接睫毛: written as such, so its 收費 and Duration never sit beside a 角蛋白
-    lashStyle:
-      input.lashStyle != null
-        ? String(input.lashStyle).trim()
-        : LASH_SERVICES.indexOf(service) !== -1
-          ? DEFAULT_LASH_STYLE
-          : null,
+    lashStyle: input.lashStyle != null ? String(input.lashStyle).trim() : null,
     extension: input.extension != null ? extensionOrThrow_(input.extension) : null,
     keepDeposit: input.keepDeposit != null ? toBoolean_(input.keepDeposit) : null,
     // FLAG_COL fields that were sent, as TRUE / FALSE
@@ -861,6 +893,23 @@ function putOptionalCells_(cells, headers, a, currentHandling) {
   });
 }
 
+/**
+ * The customer a booking is for: the one picked in the form, by 顧客ID, else
+ * by name as before. Renamed since the phone loaded its list, they're written
+ * under the name they have now, in the answer and View too (unless View was sent).
+ */
+function pickedCustomer_(customers, a, input) {
+  const picked = Object.prototype.hasOwnProperty.call(customers.byId, a.customerId)
+    ? customers.byId[a.customerId]
+    : null;
+  if (!picked) return customers.byName[a.customerName];
+  if (picked.name !== a.customerName) {
+    a.customerName = picked.name;
+    if (input.view == null) a.view = picked.name;
+  }
+  return picked;
+}
+
 /** The JSON shape the app expects back after a write. */
 function appointmentResponse_(id, a, status, customer) {
   const out = {
@@ -879,7 +928,7 @@ function appointmentResponse_(id, a, status, customer) {
   // 報價 are added by updateAppointment_; a new booking's are saved with its photos
   if (a.complexDesign != null) out.complexDesign = a.complexDesign;
   if (a.lashStyle != null) out.lashStyle = a.lashStyle;
-  if (a.extension != null) putExtension_(out, a.extension);
+  if (a.extension != null) out.extensionLevel = a.extension;
   if (a.keepDeposit) out.keepDeposit = true;
   Object.keys(a.flags).forEach(function (key) {
     out[key] = a.flags[key];
@@ -890,10 +939,11 @@ function appointmentResponse_(id, a, status, customer) {
 
 /**
  * Append a booking. `requestedId` is the 預約ID the app chose; if a row
- * already holds it, that row is returned instead (`created` false). Without
- * one, a new 預約ID is made up here.
+ * already holds it, that row is returned instead (`created` false), and if
+ * it was deleted since, `deleted` (from write `format` 5). Without one, a new
+ * 預約ID is made up here.
  */
-function createAppointment_(input, requestedId) {
+function createAppointment_(input, requestedId, format) {
   const a = parseAppointmentInput_(input);
   const requested = String(requestedId || '').trim();
   if (requested && !/^[A-Za-z0-9]{22}$/.test(requested)) {
@@ -920,9 +970,14 @@ function createAppointment_(input, requestedId) {
           created: false,
         };
       }
+      // Deleted since this create first landed (its answer lost): a resend mustn't
+      // bring it back. Older apps would read { deleted } as a failure, so they're not told
+      if (format >= 5 && recentIds_(DELETED_APPOINTMENT_IDS).indexOf(requested) !== -1) {
+        return { deleted: true };
+      }
     }
     const recent = readLastRows_(sheet, headers, STYLE_SAMPLE_ROWS);
-    const customer = customers.byName[a.customerName];
+    const customer = pickedCustomer_(customers, a, input);
 
     const id = requested || newId_();
     const [y, m, d] = a.date.split('-').map(Number);
@@ -977,7 +1032,6 @@ function updateAppointment_(id, input, writeId) {
     // lookup: AppSheet doesn't take the lock, so rows it deletes meanwhile
     // would shift the row found below
     const customers = readCustomers_(ss);
-    let customer = customers.byName[a.customerName];
     const sheet = getSheet_(ss, SHEET_APPOINTMENTS);
     const found = findAppointmentRow_(sheet, id);
     const headers = found.headers;
@@ -993,7 +1047,7 @@ function updateAppointment_(id, input, writeId) {
     }
     // A resend of an edit already saved (the app closed before hearing back):
     // answer with the row as it is now, rather than undo edits made since
-    if (writeId && writeReceipts_().indexOf(writeId) !== -1) {
+    if (writeId && recentIds_(WRITE_RECEIPTS).indexOf(writeId) !== -1) {
       const saved = toAppointment_(current, customers, ss.getSpreadsheetTimeZone(), readPhotos_(ss));
       // All blank on the sheet: say so, so the app doesn't keep its own copy
       if (saved.referencePhotos && !saved.quotes) saved.quotes = [];
@@ -1023,13 +1077,12 @@ function updateAppointment_(id, input, writeId) {
         if (c !== -1) sheet.getRange(rowIndex, c + 1).setValue(marks[h]);
       });
       SpreadsheetApp.flush();
-      if (writeId) addWriteReceipt_(writeId);
+      if (writeId) addReceipt_(WRITE_RECEIPTS, writeId);
       const after = toRows_(headers, range.getValues(), range.getDisplayValues())[0];
       const marked = toAppointment_(after, customers, ss.getSpreadsheetTimeZone(), photosNow);
       if (marked.referencePhotos && !marked.quotes) marked.quotes = [];
       return marked;
     }
-    requireLashStyleKept_(input, cellText_(current, COL.service), cellText_(current, COL.lashStyle));
     // Read before any write, so a missing column leaves the booking as it was
     const photoTab = photoTab_(ss);
     const photos = photoPricePlan_(photoTab, String(id).trim(), a.quotes, a.price);
@@ -1045,16 +1098,21 @@ function updateAppointment_(id, input, writeId) {
       a.service !== SPECIAL_SERVICE &&
       input.customerNameBefore != null &&
       String(input.customerNameBefore).trim() === a.customerName;
+    let customer;
     if (keepCustomer) {
       customer = customers.byId[currentCustomer] || customers.byName[currentCustomer];
       const keptName = customer ? customer.name : currentCustomer;
-      // A top-up's price came from the form's customer's last visit
-      if (keptName !== a.customerName && TOP_UP_SERVICES.indexOf(a.service) !== -1) {
+      // A top-up's price came from the form's customer's last visit: still theirs
+      // when the sheet has the customer picked, only renamed
+      if (keptName !== a.customerName && TOP_UP_SERVICES.indexOf(a.service) !== -1 &&
+          !(customer && a.customerId && customer.id === a.customerId)) {
         throw new Error('此預約的顧客剛被修改，請重新開啟再儲存');
       }
       a.customerName = keptName;
       // View repeats the customer's name unless the app sent one
       if (input.view == null) a.view = a.customerName;
+    } else {
+      customer = pickedCustomer_(customers, a, input);
     }
     const [y, m, d] = a.date.split('-').map(Number);
 
@@ -1108,7 +1166,7 @@ function updateAppointment_(id, input, writeId) {
       }
       throw e;
     }
-    if (writeId) addWriteReceipt_(writeId);
+    if (writeId) addReceipt_(WRITE_RECEIPTS, writeId);
 
     const out = appointmentResponse_(
       id,
@@ -1147,6 +1205,10 @@ function deleteAppointment_(id) {
     if (rowIndex === -1) return null;
     const range = sheet.getRange(rowIndex, 1, 1, headers.length);
     row = toRows_(headers, range.getValues(), range.getDisplayValues())[0];
+    // Before the row goes: if keeping the id fails, so does the delete, rather
+    // than leave a resent create free to bring the booking back. Only ids a
+    // create takes: old numeric ones can't be resent
+    if (/^[A-Za-z0-9]{22}$/.test(id)) addRecentId_(DELETED_APPOINTMENT_IDS, id);
     sheet.deleteRow(rowIndex);
     SpreadsheetApp.flush();
   } finally {
@@ -1268,26 +1330,43 @@ function photoPricePlan_(tab, id, quotes, price) {
   };
 }
 
-// shortcut: keeps the last 300 edit ids (a script property holds 9 KB), so a
-// resend days and hundreds of edits later is applied again; move to a sheet tab if that happens
+// shortcut: each list keeps its last 300 ids (a script property holds 9 KB), so a
+// resend days and hundreds of writes later is treated as new; move to a sheet tab if that happens
+const MAX_RECENT_IDS = 300;
+// Edits saved (writeId), booking and customer: a resend is applied once
 const WRITE_RECEIPTS = 'WRITE_RECEIPTS';
-const MAX_WRITE_RECEIPTS = 300;
+// Bookings deleted: a resent create doesn't bring one back
+const DELETED_APPOINTMENT_IDS = 'DELETED_APPOINTMENT_IDS';
+// The 22-char id starting a removed photo's file name (whole paths would pass 9 KB):
+// a resent upload doesn't bring it back
+const REMOVED_PHOTO_IDS = 'REMOVED_PHOTO_IDS';
+// Customers added, as 'createId 顧客ID': a resent add answers with that customer, and
+// doesn't add one deleted since again. 250 stay under 9 KB with 8-character IDs
+const CUSTOMER_CREATE_RECEIPTS = 'CUSTOMER_CREATE_RECEIPTS';
+const MAX_CUSTOMER_CREATE_RECEIPTS = 250;
 
-/** The ids of the edits saved most recently (see updateAppointment_). */
-function writeReceipts_() {
+/** One of the lists above, oldest first. */
+function recentIds_(name) {
+  const json = PropertiesService.getScriptProperties().getProperty(name);
+  // Only a corrupt value reads as empty: a PropertiesService failure fails the write
   try {
-    return JSON.parse(PropertiesService.getScriptProperties().getProperty(WRITE_RECEIPTS) || '[]');
+    return JSON.parse(json || '[]');
   } catch (e) {
     return [];
   }
 }
 
-function addWriteReceipt_(writeId) {
+function addRecentId_(name, id, max) {
+  const ids = recentIds_(name).concat([id]).slice(-(max || MAX_RECENT_IDS));
+  PropertiesService.getScriptProperties().setProperty(name, JSON.stringify(ids));
+}
+
+/** Add the id of a write just made. */
+function addReceipt_(name, id, max) {
   try {
-    const ids = writeReceipts_().concat([writeId]).slice(-MAX_WRITE_RECEIPTS);
-    PropertiesService.getScriptProperties().setProperty(WRITE_RECEIPTS, JSON.stringify(ids));
+    addRecentId_(name, id, max);
   } catch (e) {
-    // The edit is saved; failing it now would make the app undo it
+    // The write is saved; failing it now would make the app undo it
     console.error(e);
   }
 }
@@ -1361,7 +1440,7 @@ const PHOTO_ROW_BLOCK_GAP = 50;
  * matches, since photos are spread over years of history and reading it all
  * takes several seconds.
  */
-function listFinishedPhotoAppointments_() {
+function listFinishedPhotoAppointments_(attempt) {
   const ss = openSpreadsheet_();
   const photos = readPhotos_(ss);
   const wanted = function (id) {
@@ -1374,28 +1453,29 @@ function listFinishedPhotoAppointments_() {
   if (col === -1 || lastRow < 2) return [];
 
   const blocks = [];
-  sheet
-    .getRange(2, col + 1, lastRow - 1, 1)
-    .getValues()
-    .forEach(function (cell, i) {
-      if (!wanted(String(cell[0]).trim())) return;
-      const row = i + 2;
-      const block = blocks[blocks.length - 1];
-      if (block && row - block.last <= PHOTO_ROW_BLOCK_GAP) block.last = row;
-      else blocks.push({ first: row, last: row });
-    });
+  const ids = sheet.getRange(2, col + 1, lastRow - 1, 1).getValues();
+  ids.forEach(function (cell, i) {
+    if (!wanted(String(cell[0]).trim())) return;
+    const row = i + 2;
+    const block = blocks[blocks.length - 1];
+    if (block && row - block.last <= PHOTO_ROW_BLOCK_GAP) block.last = row;
+    else blocks.push({ first: row, last: row });
+  });
   if (blocks.length === 0) return [];
 
   const tz = ss.getSpreadsheetTimeZone();
   const customers = readCustomers_(ss);
   const out = [];
-  blocks.forEach(function (block) {
-    const range = sheet.getRange(block.first, 1, block.last - block.first + 1, headers.length);
-    toRows_(headers, range.getValues(), range.getDisplayValues()).forEach(function (row) {
+  attempt = attempt || 1;
+  const moved = blocks.some(function (block) {
+    const read = readBlock_(sheet, block.first, block.last, headers.length, attempt < 3);
+    if (attempt < 3 && blockMoved_(read, col, ids, block.first - 2)) return true;
+    toRows_(headers, read.values, read.display).forEach(function (row) {
       if (wanted(cellText_(row, COL.id))) out.push(toAppointment_(row, customers, tz, photos));
     });
+    return false;
   });
-  return out;
+  return moved ? listFinishedPhotoAppointments_(attempt + 1) : out;
 }
 
 /**
@@ -1502,13 +1582,20 @@ function photoKindOrThrow_(kind) {
   return PHOTO_TYPE[kind];
 }
 
+/** The 22-char id starting a photo's file name (newPhotoPath in the app), or null for an older name. */
+function photoIdOf_(path) {
+  const match = String(path).match(/\/([A-Za-z0-9]{22})\.[^\/]*$/);
+  return match ? match[1] : null;
+}
+
 /**
  * Save a photo to Drive and add its row to 相片 (with `price`, a 參考作品's
  * 報價, if sent). The app picks the path, so a repeat (see the outbox) finds
- * the file and the row already there. A booking deleted before its upload ran is reported as `missing`.
+ * the file and the row already there. A booking deleted before its upload ran is reported as `missing`,
+ * and from write `format` 5 a photo removed since as `deleted`.
  * The file is written outside the lock, as Drive is slow and bookings can wait.
  */
-function addAppointmentPhoto_(id, kind, path, base64, price) {
+function addAppointmentPhoto_(id, kind, path, base64, price, format) {
   id = String(id || '').trim();
   const column = photoKindOrThrow_(kind);
   const pattern = new RegExp(
@@ -1523,6 +1610,17 @@ function addAppointmentPhoto_(id, kind, path, base64, price) {
   const headers = readHeaders_(sheet);
   const tab = photoTab_(ss);
   if (findAppointmentRowIndex_(sheet, headers, id) === -1) return { missing: true };
+  const hasRow = function () {
+    return readPhotoRows_(tab).some(function (p) {
+      return p.path === path;
+    });
+  };
+  // Removed since this upload first landed (its answer lost): a resend mustn't bring
+  // it back. Older apps would read { deleted } as a failure, so they're not told
+  const wasRemoved = function () {
+    return format >= 5 && recentIds_(REMOVED_PHOTO_IDS).indexOf(photoIdOf_(path)) !== -1;
+  };
+  if (wasRemoved() && !hasRow()) return { deleted: true };
 
   const folder = photoFolder_(ss, PHOTO_FOLDER[kind], true);
   if (!photoFileIn_(folder, match[1])) {
@@ -1537,10 +1635,10 @@ function addAppointmentPhoto_(id, kind, path, base64, price) {
     // Rows may have moved while the file was written
     const rowIndex = findAppointmentRowIndex_(sheet, headers, id);
     if (rowIndex === -1) return { missing: true };
-    const saved = readPhotoRows_(tab).some(function (p) {
-      return p.path === path;
-    });
-    if (!saved) {
+    if (!hasRow()) {
+      // Again under the lock: the removal may have landed while the file was
+      // written (a file written then stays, as for a booking deleted meanwhile)
+      if (wasRemoved()) return { deleted: true };
       const row = tab.headers.map(function () {
         return '';
       });
@@ -1573,6 +1671,7 @@ function removeAppointmentPhoto_(id, kind, path) {
   // Checked before anything changes, and limits the trash to the photo folders
   const file = photoFileAt_(ss, path);
 
+  let removed = false;
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
@@ -1587,6 +1686,10 @@ function removeAppointmentPhoto_(id, kind, path) {
     ) {
       throw new Error('這張相片不屬於這個預約');
     }
+    // Before the row goes: if keeping the id fails, so does the removal, rather
+    // than leave a resent upload free to bring the photo back
+    const photoId = photoIdOf_(path);
+    if (rows.length > 0 && photoId) addRecentId_(REMOVED_PHOTO_IDS, photoId);
     // Bottom up, so deleting a row doesn't shift the ones still to check
     rows
       .reverse()
@@ -1594,10 +1697,12 @@ function removeAppointmentPhoto_(id, kind, path) {
         tab.sheet.deleteRow(p.row);
       });
     SpreadsheetApp.flush();
+    removed = rows.length > 0;
   } finally {
     lock.releaseLock();
   }
-  if (file) file.setTrashed(true);
+  // Only the file of a row this call deleted: a repeat (row already gone) touches nothing
+  if (file && removed) file.setTrashed(true);
   return {};
 }
 
@@ -1661,7 +1766,7 @@ function hasEnded_(date, time, endTime, today, nowTime) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return false;
   if (date < today) return true;
   const end = endTime || time;
-  if (!/^\d{2}:\d{2}$/.test(end) || end < time) return false;
+  if (!TIME_PATTERN.test(end) || end < time) return false;
   return end <= nowTime;
 }
 
@@ -1694,8 +1799,12 @@ function findAppointmentRowIndex_(sheet, headers, id) {
   return -1;
 }
 
-/** Append a 顧客 row, with a new 顧客ID shaped like the existing ones. */
-function createCustomer_(input) {
+/**
+ * Append a 顧客 row, with a new 顧客ID shaped like the existing ones. `createId`
+ * (the app's, or null) marks a resend: answered with the customer as they are
+ * now (`created` false), or `deleted` if they've gone since.
+ */
+function createCustomer_(input, createId) {
   const name = String(input.name || '').trim();
   // Stored as typed (digits only); reads add the 852 prefix
   const phone = String(input.phone || '').replace(/[^\d]/g, '');
@@ -1718,6 +1827,24 @@ function createCustomer_(input) {
       const id = cellText_(row, CUST_COL.id);
       if (id) ids.push(id);
     });
+    // Added before (its answer lost): answered with the customer that add made, as
+    // they are now, and if they've been deleted since, not added again. Found by the
+    // 顧客ID it gave them, since a rename or a new namesake would mislead a name
+    // (by name only on a 顧客 tab without IDs, where it gave none)
+    const receipt = createId && recentIds_(CUSTOMER_CREATE_RECEIPTS).filter(function (r) {
+      return String(r).indexOf(createId + ' ') === 0;
+    })[0];
+    if (receipt) {
+      const addedId = receipt.slice(createId.length + 1);
+      const now = addedId
+        ? table.rows.filter(function (row) {
+            return cellText_(row, CUST_COL.id) === addedId;
+          })[0]
+        : existing;
+      return now
+        ? { customer: toCustomer_(now, ss.getSpreadsheetTimeZone()), created: false }
+        : { deleted: true };
+    }
     if (existing) {
       // The same name and phone: this add was sent before (the app resends
       // what a closed app left unsent), so return that row
@@ -1747,6 +1874,7 @@ function createCustomer_(input) {
       })
     );
     SpreadsheetApp.flush();
+    if (createId) addReceipt_(CUSTOMER_CREATE_RECEIPTS, createId + ' ' + id, MAX_CUSTOMER_CREATE_RECEIPTS);
 
     const created = { id: id, name: name, phone: normalizePhone_(phone) };
     if (table.headers.indexOf(CUST_COL.joined) !== -1) created.joinedDate = today;
@@ -1811,8 +1939,9 @@ function rememberCustomerId_(id) {
 /**
  * Edit a 顧客 row (found by 顧客ID, or by name when it has none). Renaming
  * also renames the bookings that store the old name, so they stay linked.
+ * `writeId` (the app's, or null) applies the edit once, as in updateAppointment_.
  */
-function updateCustomer_(key, input) {
+function updateCustomer_(key, input, writeId) {
   const sentName = String(input.name || '').trim();
   if (!sentName) throw new Error('請輸入顧客姓名');
   // Fields the edit didn't change keep the sheet's value, which the other phone may have changed
@@ -1823,6 +1952,19 @@ function updateCustomer_(key, input) {
   try {
     const ss = openSpreadsheet_();
     const sheet = getSheet_(ss, SHEET_CUSTOMERS);
+    // A resend of an edit already saved (the app closed before hearing back): answer
+    // with the customer as the sheet has them now, rather than undo edits made since.
+    // A key without an id is found by the name sent once this edit's rename landed
+    if (writeId && recentIds_(WRITE_RECEIPTS).indexOf(writeId) !== -1) {
+      const now =
+        findCustomerRow_(sheet, key, true) || findCustomerRow_(sheet, { id: key.id, name: sentName });
+      const saved = toCustomer_(
+        toRows_(now.headers, [now.display], [now.display])[0],
+        ss.getSpreadsheetTimeZone()
+      );
+      saved.repeated = true;
+      return saved;
+    }
     const found = findCustomerRow_(sheet, key);
     const name = keep.indexOf('name') !== -1 ? found.name : sentName;
     const phoneCol = found.headers.indexOf(CUST_COL.phone);
@@ -1851,6 +1993,7 @@ function updateCustomer_(key, input) {
     }
     if (name !== found.name) replaceCustomerRefs_(ss, found.name, name);
     SpreadsheetApp.flush();
+    if (writeId) addReceipt_(WRITE_RECEIPTS, writeId);
 
     // IG and 加入日期 aren't edited here, so they're returned as the row holds them
     const row = toRows_(found.headers, [found.display], [found.display])[0];
@@ -2043,9 +2186,13 @@ function registerPushToken_(input, principal) {
   lock.waitLock(15000);
   try {
     const tokens = readPushTokens_();
+    // As createSession_'s cleanup: judged from one read, so a failed read drops no phone
+    const all = PropertiesService.getScriptProperties().getProperties();
+    const generation = authGeneration_();
+    const allowed = authList_('ALLOWED_EMAILS');
     Object.keys(tokens).forEach(function (existing) {
       if (!tokens[existing] || !tokens[existing].sessionKey ||
-          !sessionAt_(tokens[existing].sessionKey)) delete tokens[existing];
+          !liveSession_(all[tokens[existing].sessionKey], generation, allowed)) delete tokens[existing];
     });
     tokens[token] = {
       sessionKey: principal.key,
@@ -2094,9 +2241,13 @@ function notifyCustomerChange_(kind, customer, senderToken) {
 function sendChangePush_(title, body, data, senderToken) {
   try {
     const tokens = readPushTokens_();
+    // As registerPushToken_: judged from one read, so one failed session read can't stop every push
+    const all = PropertiesService.getScriptProperties().getProperties();
+    const generation = authGeneration_();
+    const allowed = authList_('ALLOWED_EMAILS');
     const targets = Object.keys(tokens).filter(function (token) {
       return token !== senderToken && tokens[token] && tokens[token].sessionKey &&
-        Boolean(sessionAt_(tokens[token].sessionKey));
+        Boolean(liveSession_(all[tokens[token].sessionKey], generation, allowed));
     });
     if (!targets.length) return;
 

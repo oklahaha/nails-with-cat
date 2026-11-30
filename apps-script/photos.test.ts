@@ -67,7 +67,7 @@ function fixture() {
     photoFileIn_: () => false,
   });
   const call = (expression: string) => JSON.parse(JSON.stringify(runInContext(expression, context) ?? null));
-  return { bookings, photos, call };
+  return { bookings, photos, call, context, props };
 }
 
 /** Plan and write a booking's photo prices, returning its 報價 as saved. */
@@ -334,11 +334,127 @@ describe('相片 tab', () => {
   it('refuses booking and photo writes in another format', () => {
     const f = fixture();
     expect(() => f.call('requireWriteFormat_({})')).toThrow('請先更新 App');
-    expect(() => f.call('requireWriteFormat_({ format: 1 })')).toThrow('請先更新 App');
-    // 2: the TestFlight build before 眼睫毛款式; 3: this app
-    expect(f.call('requireWriteFormat_({ format: 2 })')).toBeNull();
+    expect(() => f.call('requireWriteFormat_({ format: 2 })')).toThrow('請先更新 App');
+    // 3 and 4: builds the phones may still run until their update ships; 5: understands { deleted: true }
     expect(f.call('requireWriteFormat_({ format: 3 })')).toBeNull();
     expect(f.call('requireWriteFormat_({ format: 4 })')).toBeNull();
+    expect(f.call('requireWriteFormat_({ format: 5 })')).toBeNull();
+    expect(() => f.call('requireWriteFormat_({ format: 6 })')).toThrow('請先更新 App');
+  });
+
+  it('books the customer picked by 顧客ID under the name they have now, in the row’s style', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名', 'View');
+    f.bookings.rows[2].push('李小姐', '李小姐');
+    f.call(`(function () {
+      var chan = { id: 'c1', name: '陳太', phone: '85291234567' };
+      var lee = { id: 'c2', name: '李小姐' };
+      readCustomers_ = function () { return { byId: { c1: chan, c2: lee }, byName: { '陳太': chan, '李小姐': lee } }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '顧客姓名', 'View'] }; };
+    })()`);
+    // The form moved the booking to 陳小姐, from a list loaded before she became 陳太
+    const edit = (extra: string) =>
+      f.call(`updateAppointment_('${ID}', { customerName: '陳小姐', customerNameBefore: '李小姐', date: '2026-11-26', time: '10:00', service: '整甲', price: 300${extra} })`);
+    expect(edit(", customerId: 'c1'")).toMatchObject({ customerName: '陳太', phone: '85291234567' });
+    expect(f.bookings.rows[2].slice(3)).toEqual(['陳太', '陳太']);
+    // A row storing 顧客ID gets the ID
+    f.bookings.rows[2][3] = 'c2';
+    edit(", customerId: 'c1'");
+    expect(f.bookings.rows[2][3]).toBe('c1');
+    // No id sent: the name sent, as before
+    f.bookings.rows[2][3] = '李小姐';
+    expect(edit('').customerName).toBe('陳小姐');
+    expect(f.bookings.rows[2].slice(3)).toEqual(['陳小姐', '陳小姐']);
+  });
+
+  it('lets a top-up through when the customer kept is the one picked, only renamed', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名');
+    f.bookings.rows[2].push('c1');
+    f.call(`(function () {
+      var chan = { id: 'c1', name: '陳太' };
+      var lee = { id: 'c2', name: '李小姐' };
+      readCustomers_ = function () { return { byId: { c1: chan, c2: lee }, byName: { '陳太': chan, '李小姐': lee } }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '顧客姓名'] }; };
+    })()`);
+    // Opened as 陳小姐, renamed 陳太 on the other phone meanwhile: still her 補甲
+    const edit = `updateAppointment_('${ID}', { customerName: '陳小姐', customerId: 'c1', customerNameBefore: '陳小姐', date: '2026-11-26', time: '10:00', service: '補甲', price: 30 })`;
+    expect(f.call(edit).customerName).toBe('陳太');
+    expect(f.bookings.rows[2].slice(2)).toEqual([30, 'c1']);
+    // Moved to someone else meanwhile: refused as before
+    f.bookings.rows[2][3] = 'c2';
+    expect(() => f.call(edit)).toThrow('顧客剛被修改');
+  });
+
+  it('keeps a removed photo’s id, so a resent upload (format 5) brings nothing back', () => {
+    const f = fixture();
+    const path = '參考作品_images/BBBBBBBBBBBBBBBBBBBBBB.參考作品.101010.jpg';
+    const files: string[] = [];
+    let trashed = 0;
+    Object.assign(f.context, {
+      photoFolder_: () => ({ createFile: () => files.push(path) }),
+      photoFileAt_: () => ({ setTrashed: () => trashed++ }),
+    });
+    const upload = (format: number) => f.call(`addAppointmentPhoto_('${ID}', 'reference', '${path}', 'b64', 500, ${format})`);
+    const rows = () => f.photos.rows.filter((row) => row[2] === path);
+    upload(5);
+    f.call(`removeAppointmentPhoto_('${ID}', 'reference', '${path}')`);
+    // The id from the file name, not the path, to stay under a property's 9 KB
+    expect(JSON.parse(f.props.REMOVED_PHOTO_IDS)).toEqual(['BBBBBBBBBBBBBBBBBBBBBB']);
+
+    // The first upload's answer was lost, and the app sends it again
+    expect(upload(5)).toEqual({ deleted: true });
+    expect(files).toHaveLength(1);
+    expect(rows()).toHaveLength(0);
+    // An older app gets the answer it always did
+    expect(upload(4)).toEqual({});
+    expect(rows()).toHaveLength(1);
+    expect(trashed).toBe(1);
+  });
+
+  it('refuses a resent upload under the lock when the removal lands while the file is written', () => {
+    const f = fixture();
+    const path = '完成作品_images/BBBBBBBBBBBBBBBBBBBBBB.完成作品.101010.jpg';
+    const upload = `addAppointmentPhoto_('${ID}', 'finished', '${path}', 'b64', null, 5)`;
+    f.call(upload);
+    Object.assign(f.context, {
+      photoFileIn_: () => {
+        f.call(`removeAppointmentPhoto_('${ID}', 'finished', '${path}')`);
+        return false;
+      },
+    });
+    expect(f.call(upload)).toEqual({ deleted: true });
+    expect(f.photos.rows.filter((row) => row[2] === path)).toHaveLength(0);
+  });
+
+  it('removes nothing when the removed photo’s id can’t be kept, so a resent upload can’t bring it back', () => {
+    const f = fixture();
+    const path = '參考作品_images/BBBBBBBBBBBBBBBBBBBBBB.參考作品.101010.jpg';
+    f.call(`addAppointmentPhoto_('${ID}', 'reference', '${path}', 'b64', 500, 5)`);
+    let trashed = 0;
+    const unavailable = () => {
+      throw new Error('Service unavailable: properties');
+    };
+    Object.assign(f.context, {
+      photoFileAt_: () => ({ setTrashed: () => trashed++ }),
+      PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty: unavailable }) },
+    });
+    expect(() => f.call(`removeAppointmentPhoto_('${ID}', 'reference', '${path}')`)).toThrow('Service unavailable');
+    expect(f.photos.rows.filter((row) => row[2] === path)).toHaveLength(1);
+    expect(trashed).toBe(0);
+  });
+
+  it('trashes a file only when this removal deleted its row', () => {
+    const f = fixture();
+    let trashed = 0;
+    Object.assign(f.context, { photoFileAt_: () => ({ setTrashed: () => trashed++ }) });
+    f.call(`removeAppointmentPhoto_('${ID}', 'reference', 'r1')`);
+    expect(trashed).toBe(1);
+    // Again, the row already gone: succeeds and touches nothing
+    expect(f.call(`removeAppointmentPhoto_('${ID}', 'reference', 'r1')`)).toEqual({});
+    expect(trashed).toBe(1);
+    // An older path without the 22-char id keeps no id
+    expect(f.props.REMOVED_PHOTO_IDS).toBeUndefined();
   });
 
   it('puts back only the photo price cells written, formulas as formulas', () => {

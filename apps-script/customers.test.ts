@@ -60,7 +60,7 @@ describe('updateCustomer_', () => {
     expect(f.rows[1][2]).toBe('9123 4567');
   });
 
-  it('writes the phone sent when it was edited (and from apps that send no keep)', () => {
+  it('writes the phone sent when it was edited', () => {
     const f = fixture();
     f.call("updateCustomer_({ id: 'c1', name: '陳小姐' }, { name: '陳小姐', phone: '9000-0000' })");
     expect(f.rows[1][2]).toBe('90000000');
