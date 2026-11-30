@@ -1,12 +1,14 @@
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from analysis.config import Settings
-from analysis.results_sheet import check_target, customer_table, forecast_table, run_timestamp, summary_table
+import analysis.results_sheet as RS
+from analysis.results_sheet import cell, check_target, customer_table, forecast_table, run_timestamp, summary_table
 
 
 def _settings(source, target):
@@ -28,6 +30,7 @@ def test_run_timestamp_is_hong_kong_time():
 
 def test_customer_table_formats_cells_and_sorts_by_clv():
     scores = pd.DataFrame({
+        "sheet_customer_id": ["549", "1f5570d6"],
         "name": ["Amy", "Betty"], "segment": ["活躍熟客", "一次客"], "p_alive": [0.98765, 0.1],
         "expected_next_visit": [pd.Timestamp("2026-11-15"), pd.NaT], "churn_flag": [np.False_, np.True_],
         "p_return_60d": [0.9, np.nan], "clv_12m": [1234.56, 5000.0],
@@ -61,3 +64,39 @@ def test_summary_table_is_long_format_with_blank_missing_values():
     assert rows[0] == ["項目", "分類", "子分類", "數值", "下限", "上限", "人數", "說明", "更新時間"]
     assert rows[1] == ["gap_median", "整甲", "", 36.0, 35.0, 37.0, 2737.0, "", "2026-11-05 03:00"]
     assert rows[2][3] == 0.0192 and rows[2][4] == "" and rows[2][5] == ""
+
+
+def test_cells_the_api_would_refuse_are_blank():
+    # e.g. an odds ratio's interval bound when everyone with a feature came back
+    assert cell(float("inf")) == "" and cell(np.float64("-inf"), 4) == "" and cell(np.float32("nan")) == ""
+    assert cell(np.float64(36.04), 0) == 36.0
+
+
+def test_write_results_blanks_what_the_old_tables_left_in_the_same_request(monkeypatch):
+    service = MagicMock()
+    sheets = service.spreadsheets.return_value
+
+    def grid(title, rows, cols):
+        return {"properties": {"title": title, "gridProperties": {"rowCount": rows, "columnCount": cols}}}
+
+    sheets.get.return_value.execute.return_value = {"sheets": [grid("客人分析", 3, 4), grid("分析摘要", 3, 2),
+                                                               grid("預測", 1, 1)]}
+    monkeypatch.setattr(RS, "_sheets_service", lambda *_: service)
+    RS.write_results(_settings("source", "results"), {
+        "客人分析": [["a", "b", "c"], [1, 2, 3]],
+        "分析摘要": [["h"]],  # header only: last night's rows still go
+        "預測": [["x", "y"], [1, 2]],  # bigger than the old grid: nothing to pad
+        "新": [["n"]],  # a tab just added has no old grid
+    })
+
+    values = sheets.values.return_value
+    # One request: no second one that could fail and leave last night's tail rows
+    assert [name for name, *_ in values.method_calls] == ["batchUpdate"]
+    written = {d["range"]: d["values"] for d in values.batchUpdate.call_args.kwargs["body"]["data"]}
+    assert written == {
+        "'客人分析'!A1": [["a", "b", "c", ""], [1, 2, 3, ""], ["", "", "", ""]],
+        "'分析摘要'!A1": [["h", ""], ["", ""], ["", ""]],
+        "'預測'!A1": [["x", "y"], [1, 2]],
+        "'新'!A1": [["n"]],
+    }
+    assert sheets.batchUpdate.call_args.kwargs["body"]["requests"] == [{"addSheet": {"properties": {"title": "新"}}}]

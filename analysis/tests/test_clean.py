@@ -1,5 +1,5 @@
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pandas as pd
 import pytest
@@ -28,7 +28,9 @@ from analysis.clean import (
     rows_to_frame,
     serial_to_date,
     serial_to_minutes,
+    studio_today,
 )
+from analysis.quality import checks
 from conftest import APP_ID, APPOINTMENT_HEADER, booking, serial
 
 
@@ -64,6 +66,14 @@ def test_serial_to_minutes_duration_and_rounding():
     assert serial_to_minutes(0.1 + 1 / 1440 * 0.4, time_of_day=False) == 144
     assert serial_to_minutes("2:30:00", time_of_day=False) == 150
     assert math.isnan(serial_to_minutes("", time_of_day=True))
+
+
+def test_serial_to_minutes_reads_whole_durations_as_minutes_like_code_gs():
+    # The app writes plain minutes where the sheet's Durations are digits
+    assert serial_to_minutes(150, time_of_day=False) == 150
+    assert serial_to_minutes(90.0, time_of_day=False) == 90
+    assert serial_to_minutes(1, time_of_day=False) == 1
+    assert serial_to_minutes(1.5 / 24, time_of_day=False) == 90  # below 1: a fraction of a day
 
 
 def test_cell_text_turns_numeric_ids_into_text():
@@ -171,18 +181,21 @@ def test_build_frames_assigns_roles_and_upcoming_flag(customer_rows):
         booking("x1", "整甲", "somebody", "2023-02-03"),
         booking("u1", "眼睫毛", "1f5570d6", "2023-03-01", status="預約"),
         booking("v3", "眼睫毛", "1f5570d6", "2023-02-10"),
+        booking("u2", "整甲", "Dora", "2023-03-02", status="預約"),  # no 顧客ID: booked by name
     )
     frames = build_frames(appts, clean_customers(customer_rows), today=date(2023, 2, 15))
     assert frames.observation_end == pd.Timestamp("2023-02-10")
     roles = dict(zip(frames.appointments["appointment_id"], frames.appointments["role"]))
     assert roles == {
         "v1": ROLE_VISIT, "v2": ROLE_VISIT, "n1": ROLE_NO_SHOW, "s1": ROLE_SPECIAL,
-        "x1": ROLE_UNLINKED, "u1": ROLE_UPCOMING, "v3": ROLE_VISIT,
+        "x1": ROLE_UNLINKED, "u1": ROLE_UPCOMING, "v3": ROLE_VISIT, "u2": ROLE_UPCOMING,
     }
     assert set(frames.visits["appointment_id"]) == {"v1", "v2", "v3"}
     assert frames.no_shows["appointment_id"].tolist() == ["n1"]
-    upcoming = dict(zip(frames.customers["customer_id"], frames.customers["has_upcoming_booking"]))
+    upcoming = dict(zip(frames.customers["key"], frames.customers["has_upcoming_booking"]))
     assert upcoming["1f5570d6"] and not upcoming["549"]
+    # Keyed by name like their bookings, not by the blank 顧客ID
+    assert upcoming["Dora"] and frames.customers["key"].tolist() == ["549", "1f5570d6", "c3", "c4", "Dora"]
 
 
 def test_explicit_observation_end_keeps_later_rows_out_of_history(customer_rows):
@@ -208,6 +221,25 @@ def test_default_observation_end_is_the_last_booking_before_today(customer_rows)
     assert default_observation_end(appts, today=date(2023, 1, 10)) == pd.Timestamp("2023-01-09")
     with pytest.raises(ValueError):
         default_observation_end(appts, today=date(2022, 12, 1))
+
+
+def test_today_is_the_studios_date_whatever_the_servers_time_zone():
+    # 03:00 in Hong Kong is still the day before in UTC
+    assert studio_today(datetime(2026, 11, 29, 19, 0, tzinfo=timezone.utc)) == date(2026, 11, 30)
+
+
+def test_observation_end_and_todays_count_use_the_studios_date(customer_rows, monkeypatch):
+    # Not the machine's date, which is long after these bookings
+    monkeypatch.setattr("analysis.clean.studio_today", lambda: date(2023, 1, 10))
+    monkeypatch.setattr("analysis.quality.studio_today", lambda: date(2023, 1, 10))
+    appts = _appointments(
+        booking("a", "整甲", "549", "2023-01-09"),
+        booking("t", "整甲", "549", "2023-01-10", status="預約"),  # today: may not have happened yet
+        booking("u", "整甲", "1f5570d6", "2023-01-11", status="預約"),
+    )
+    frames = build_frames(appts, clean_customers(customer_rows))
+    assert frames.observation_end == pd.Timestamp("2023-01-09")
+    assert checks(frames).loc["  of which today", "value"] == 1
 
 
 def test_customer_source_is_optional(customer_rows):

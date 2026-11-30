@@ -92,6 +92,36 @@ describe('atRiskCustomers', () => {
     const booked = makeAppointment({ customerName: '陳美', date: '2026-11-05' });
     expect(atRiskCustomers(analytics([insight()]), renamed, [booked])).toEqual([]);
   });
+
+  it('finds a customer without a 顧客ID by name, as the analysis writes them', () => {
+    const customers = [
+      { id: '', name: '陳小美', phone: '85291234567' },
+      { id: '7', name: '李小姐', phone: '85290000000' },
+    ];
+    const [row] = atRiskCustomers(analytics([insight({ customerId: '' })]), customers, []);
+    expect(row).toMatchObject({ name: '陳小美', phone: '85291234567' });
+  });
+
+  it("keeps them when a later booking could be a namesake's", () => {
+    const namesakes = [
+      { id: '1', name: '陳小美', phone: '' },
+      { id: '2', name: '陳小美', phone: '' },
+    ];
+    const booked = makeAppointment({ customerName: '陳小美', date: '2026-11-05' });
+    expect(atRiskCustomers(analytics([insight()]), namesakes, [booked])).toHaveLength(1);
+  });
+
+  it('treats rows without a 顧客ID sharing a name as one customer, the first row', () => {
+    const twice = [
+      { id: '', name: '陳小美', phone: '85291234567' },
+      { id: '', name: '陳小美', phone: '85299999999' },
+    ];
+    const flagged = analytics([insight({ customerId: '' })]);
+    expect(atRiskCustomers(flagged, twice, [])[0]).toMatchObject({ phone: '85291234567' });
+    // She has booked since: not someone else's booking, so she's dropped
+    const booked = makeAppointment({ customerName: '陳小美', date: '2026-11-05' });
+    expect(atRiskCustomers(flagged, twice, [booked])).toEqual([]);
+  });
 });
 
 describe('dueSoonCustomers', () => {
@@ -226,5 +256,17 @@ describe('segmentCustomers', () => {
     expect(row.name).toBe('陳美');
     expect(row.phone).toBe('85291234567');
     expect(insightSummary(row)).toBe('上次 8月1日 · 共 10 次 · 已有預約');
+  });
+
+  it("takes the phone of a customer without a 顧客ID from their name, not a namesake's", () => {
+    const [row] = segmentCustomers(
+      analytics([insight({ customerId: '' })]),
+      [
+        { id: '9', name: '陳小美', phone: '85290000000' },
+        { id: '', name: '陳小美', phone: '85291234567' },
+      ],
+      '活躍熟客'
+    );
+    expect(row.phone).toBe('85291234567');
   });
 });

@@ -1,7 +1,11 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 
-from analysis.summary import COLUMNS, findings
+from analysis.first_visit import PREDICTORS
+from analysis.summary import COLUMNS, findings, gap_rows, new_return_trend_rows, price_rows
+from conftest import make_days
 
 
 def _table(rows):
@@ -16,7 +20,7 @@ def _texts(rows):
 
 def test_rhythm_is_called_faster_only_when_the_intervals_dont_overlap():
     faster = _texts([("gap_median", "整甲", "", 36, 35, 37, 100), ("gap_median", "眼睫毛", "", 29, 27, 32, 100)])
-    assert any("比整甲" in t and "快" in t for t in faster)
+    assert any(t.startswith("會再來的顧客之中") and "比整甲" in t and "快" in t for t in faster)
     overlap = _texts([("gap_median", "整甲", "", 36, 30, 40, 100), ("gap_median", "眼睫毛", "", 33, 28, 38, 100)])
     assert any("分別不大" in t for t in overlap)
 
@@ -36,7 +40,9 @@ def test_first_visit_factors_only_when_their_interval_excludes_one():
         ("first_visit_factor", "週末來", "weekend", 0.9, 0.6, 1.3, 528),
         ("first_visit_model", "LLR p", "", 0.16, np.nan, np.nan, 528),
     ])
-    assert any(t.startswith("第一次做整甲 + 眼睫毛") and "僅供參考" in t for t in texts)
+    # An odds ratio of 6.8 isn't 6.8 times the chance: worded as 勝算
+    assert any(t.startswith("第一次做整甲 + 眼睫毛") and "勝算約 6.8 倍" in t and "僅供參考" in t for t in texts)
+    assert not any("機會" in t for t in texts)
     assert not any("週末來" in t for t in texts)
     assert any("記錄「來源」" in t for t in texts)
 
@@ -73,3 +79,55 @@ def test_a_failing_section_becomes_a_finding(monkeypatch):
     out = S.summary_rows(SimpleNamespace(observation_end=pd.Timestamp("2026-11-03"), visits=None))
     notes = out[(out["item"] == "finding") & (out["group"] == "注意")]["text"].tolist()
     assert notes == ["今晚有 1 項分析未能完成，其餘照常更新；詳情見伺服器的 data/cron.log。"]
+
+
+def test_visit_rhythm_is_the_median_among_customers_who_come_back(monkeypatch):
+    # After each visit 30% never come back; the rest return after a Weibull gap with a 31-day median.
+    # Kaplan–Meier, counting the 30% as never-ending gaps, puts it at about 44 days here.
+    monkeypatch.setattr("analysis.survival.CURE_BOOTSTRAP_REPS", 30)
+    rng = np.random.default_rng(0)
+    scale = 31 / np.log(2) ** (1 / 1.5)
+    end = pd.Timestamp("2025-12-31")
+    rows = []
+    for c in range(800):
+        day = pd.Timestamp("2024-01-01") + pd.Timedelta(days=int(rng.integers(0, 365)))
+        while day <= end:
+            rows.append((f"c{c}", day, 200))
+            if rng.random() < 0.3:
+                break
+            day += pd.Timedelta(days=max(1, round(float(scale * rng.weibull(1.5)))))
+    out = {(r["item"], r["group"]): r for r in gap_rows(make_days(rows), end)}
+    median = out[("gap_median", "整甲")]
+    assert abs(median["value"] - 31) < 2 and median["low"] < median["value"] < median["high"] < 40
+    assert abs(out[("never_return", "整甲")]["value"] - 0.3) < 0.03
+
+
+def test_trend_compares_the_first_period_with_the_last():
+    # Only the second half-year dipped; first and last are 40% and 42%, which isn't a change
+    rows, start = [], pd.Timestamp("2024-02-01")
+    for p, back in enumerate([24, 9, 24, 25, 25]):
+        for i in range(60):
+            first = start + pd.DateOffset(months=6 * p) + pd.Timedelta(days=i)
+            rows.append((f"p{p}c{i}", first, 200))
+            if i < back:
+                rows.append((f"p{p}c{i}", first + pd.Timedelta(days=30), 200))
+    table = pd.DataFrame(new_return_trend_rows(make_days(rows), pd.Timestamp("2026-11-30")), columns=COLUMNS)
+    test = table[table["item"] == "new_return_trend_p"].iloc[0]
+    assert test["n"] == 120 and test["value"] > 0.5
+    assert not any("明顯上升" in r["text"] or "明顯下降" in r["text"] for r in findings(table))
+
+
+def test_price_rows_include_lashes_saved_without_hand_or_foot():
+    visit = {"customer_id": "a", "date": pd.Timestamp("2026-11-01"), "complex_design": "", "removal": None,
+             "extension": None, "extension_level": None, "lash_style": ""}
+    visits = pd.DataFrame([visit | {"service": "眼睫毛", "hand_foot": "", "price": 428.0},
+                           visit | {"service": "整甲", "hand_foot": "手", "price": 200.0},
+                           visit | {"service": "整甲", "hand_foot": "腳", "price": 298.0}])
+    rows = price_rows(SimpleNamespace(observation_end=pd.Timestamp("2026-11-30"), visits=visits))
+    uptake = {r["group"]: r["value"] for r in rows if r["item"] == "new_price_uptake"}
+    assert uptake == {"眼睫毛": 1.0, "整甲": 0.0}
+
+
+def test_first_visit_model_leaves_out_todays_phone():
+    # 電話 is today's: customers who came back had more chances to give one
+    assert "has_phone" not in PREDICTORS

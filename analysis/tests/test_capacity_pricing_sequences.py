@@ -52,6 +52,17 @@ def test_list_price_for_keratin_lashes():
     assert PR.is_keratin(v).tolist() == [False, True, False, True, False]
 
 
+def test_price_regression_keeps_lashes_saved_without_hand_or_foot():
+    # The app saves 眼睫毛 with 手/腳 blank; 整甲 for 腳 stays out
+    rows = [_visit(service, f"{year}-0{month}-01", hand_foot="" if service == "眼睫毛" else "手") | {"price": price + month}
+            for year in (2023, 2025) for month in (1, 2, 3)
+            for service, price in (("整甲", 200), ("眼睫毛", 380), ("整甲 + 眼睫毛", 580))]
+    rows.append(_visit("整甲", "2025-04-01", hand_foot="腳") | {"price": 298})
+    by_year, _ = PR.price_regression(pd.DataFrame(rows))
+    assert by_year.nobs == 18
+    assert by_year.params["C(service, Treatment('整甲'))[T.眼睫毛]"] == pytest.approx(180)
+
+
 def test_apriori_and_rules_on_the_textbook_example():
     # Tan et al. Ch6 market baskets
     items = ["Bread", "Milk", "Diaper", "Beer", "Eggs", "Coke"]
@@ -77,13 +88,67 @@ def test_transition_matrix_rows_sum_to_one():
     assert np.allclose(probs.sum(axis=1), 1)
 
 
-def test_cure_model_recovers_the_never_returning_share():
+def test_cure_model_recovers_the_never_returning_share(monkeypatch):
+    monkeypatch.setattr("analysis.survival.CURE_BOOTSTRAP_REPS", 10)  # intervals aren't checked here
     rng = np.random.default_rng(0)
     n = 3000
     cured = rng.random(n) < 0.3
     t = rng.weibull(2.0, n) * 40
     durations = np.where(cured, 400.0, np.minimum(t, 400.0))
-    gaps = pd.DataFrame({"category": "nails", "gap_days": durations, "event": (~cured & (t < 400)).astype(int)})
+    gaps = pd.DataFrame({"customer_id": np.arange(n), "category": "nails", "gap_days": durations,
+                         "event": (~cured & (t < 400)).astype(int)})
     out = fit_cure(gaps).loc["nails"]
     assert out["cured_fraction"] == pytest.approx(0.3, abs=0.04)
     assert out["aic_cure"] < out["aic_weibull"]
+
+
+def test_cure_intervals_resample_customers_not_gaps(monkeypatch):
+    # Each customer comes on their own rhythm, so their gaps aren't independent:
+    # the interval must be wider than if every gap were a customer of its own
+    monkeypatch.setattr("analysis.survival.CURE_BOOTSTRAP_REPS", 30)
+    rng = np.random.default_rng(0)
+    rows = []
+    for c in range(60):
+        median = np.exp(rng.normal(np.log(30), 0.8))
+        rows += [(c, max(1.0, median * rng.weibull(2.0) / np.log(2) ** 0.5), 1) for _ in range(15)]
+        rows.append((c, 500.0 if c % 3 == 0 else 1.0, 0))  # a third left; the rest just came
+    gaps = pd.DataFrame(rows, columns=["customer_id", "gap_days", "event"]).assign(category="nails")
+    by_customer = fit_cure(gaps).loc["nails"]
+    by_gap = fit_cure(gaps.assign(customer_id=range(len(gaps)))).loc["nails"]
+
+    def width(r):
+        return r["median_ci_high"] - r["median_ci_low"]
+
+    assert by_customer["median_ci_low"] < by_customer["median_days_if_returning"] < by_customer["median_ci_high"]
+    assert by_customer["cured_ci_low"] < by_customer["cured_fraction"] < by_customer["cured_ci_high"]
+    assert width(by_customer) > 1.5 * width(by_gap)
+
+
+def test_cure_intervals_skip_resamples_that_fail(monkeypatch):
+    import analysis.survival as SV
+
+    monkeypatch.setattr("analysis.survival.CURE_BOOTSTRAP_REPS", 10)
+    rng = np.random.default_rng(1)
+    gaps = pd.DataFrame({"customer_id": np.arange(400) // 4, "category": "nails",
+                         "gap_days": rng.weibull(2.0, 400) * 40, "event": 1})
+    real = SV._fit_mixture
+    calls = {"n": 0}
+
+    def flaky(durations, events, weights=None, start=None):
+        calls["n"] += 1
+        if weights is not None and calls["n"] % 2 == 0:
+            raise ValueError("did not converge")
+        return real(durations, events, weights, start)
+
+    monkeypatch.setattr(SV, "_fit_mixture", flaky)
+    out = SV.fit_cure(gaps).loc["nails"]
+    assert out["median_ci_low"] < out["median_days_if_returning"] < out["median_ci_high"]
+
+    def every_resample_fails(durations, events, weights=None, start=None):
+        if weights is not None:
+            raise ValueError("did not converge")
+        return real(durations, events)
+
+    monkeypatch.setattr(SV, "_fit_mixture", every_resample_fails)
+    out = SV.fit_cure(gaps).loc["nails"]
+    assert np.isnan(out["median_ci_low"]) and out["median_days_if_returning"] > 0

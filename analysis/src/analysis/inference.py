@@ -11,7 +11,6 @@ helpers attach confidence intervals and tests to the tables the notebooks show:
   Fisher's exact test for a 2 × 2 table that fails it
 * compare_spend: Welch's t-test and Mann–Whitney U (spend is skewed, so the
   rank test is the one to trust), with a bootstrap CI for the difference
-* km_medians: Kaplan–Meier median gap per group with its 95% CI
 * concentration: share of revenue from the top customers, Lorenz curve, Gini
 """
 
@@ -19,8 +18,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from lifelines import KaplanMeierFitter
-from lifelines.utils import median_survival_times
 from scipy import stats
 
 
@@ -77,17 +74,6 @@ def compare_spend(a: pd.Series, b: pd.Series, n_boot: int = 2000, seed: int = 0)
             "diff_mean": a.mean() - b.mean(), "diff_ci_low": float(np.percentile(diffs, 2.5)),
             "diff_ci_high": float(np.percentile(diffs, 97.5)),
             "welch_p": float(welch.pvalue), "mannwhitney_p": float(mw.pvalue)}
-
-
-def km_medians(gaps: pd.DataFrame, by: str = "category") -> pd.DataFrame:
-    """Kaplan–Meier median gap (days) per group with its 95% CI (NaN when not reached)."""
-    rows = {}
-    for group, g in gaps.groupby(by):
-        kmf = KaplanMeierFitter().fit(g["gap_days"], g["event"])
-        ci = median_survival_times(kmf.confidence_interval_)
-        rows[group] = {"gaps": len(g), "median_days": kmf.median_survival_time_,
-                       "ci_low": float(ci.iloc[0, 0]), "ci_high": float(ci.iloc[0, 1])}
-    return pd.DataFrame(rows).T
 
 
 def concentration(revenue: pd.Series, top_shares: tuple[float, ...] = (0.1, 0.2, 0.5)) -> dict:

@@ -64,3 +64,19 @@ def test_baselines_and_rolling_origin_never_see_the_future():
     # The second origin only has 2 weeks left
     assert bt.groupby("origin").size().tolist() == [4, 2]
     assert error_table(bt).loc["spy", "MAE"] == pytest.approx(bt["actual"].mean())
+
+
+def test_back_test_only_knows_day_off_notes_for_the_next_two_weeks():
+    weeks = pd.date_range("2022-01-02", periods=60, freq="W-SUN")
+    y = pd.Series(np.arange(60, dtype=float), index=weeks)
+    exog = pd.DataFrame({"days_off": 1}, index=weeks)
+    seen = []
+
+    def spy(train, train_exog, fut):
+        seen.append((train_exog["days_off"].tolist(), fut["days_off"].tolist()))
+        return np.zeros(len(fut))
+
+    rolling_origin(y, exog, {"spy": spy}, origins=[weeks[50]], horizon=4)
+    past, future = seen[0]
+    # A 旅行 noted a week ahead: weeks 3 and 4 after the origin can't have had theirs yet
+    assert set(past) == {1} and future == [1, 1, 0, 0]

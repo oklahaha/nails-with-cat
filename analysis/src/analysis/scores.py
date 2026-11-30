@@ -50,7 +50,9 @@ def customer_scores(frames: Frames, landmarks: pd.DataFrame | None = None) -> pd
     days = visit_days(frames.visits)
     scores = R.return_scores(days, end, landmarks)
 
-    upcoming = frames.customers.set_index("customer_id")["has_upcoming_booking"]
+    # By the key visits carry (the name without a 顧客ID); a key on two 顧客 rows keeps the first
+    customers = frames.customers.drop_duplicates("key").set_index("key")
+    upcoming = customers["has_upcoming_booking"]
     scores["has_upcoming_booking"] = upcoming.reindex(scores.index).fillna(False).astype(bool)
     p = scores[f"p_return_{CHURN_HORIZON_DAYS}d"]
     # Someone with a booking ahead hasn't churned, whatever the model says
@@ -71,6 +73,7 @@ def customer_scores(frames: Frames, landmarks: pd.DataFrame | None = None) -> pd
     # Phase 3: segment (k-means on repeat customers, rules for one-visit ones)
     scores["segment"] = assign_segments(customer_features(days, end, model)).reindex(scores.index)
 
-    names = frames.customers.set_index("customer_id")["name"]
-    scores.insert(0, "name", names.reindex(scores.index))
+    scores.insert(0, "name", customers["name"].reindex(scores.index))
+    # 顧客ID as the sheet has it: blank for a customer keyed by name, whom the app finds by name
+    scores.insert(0, "sheet_customer_id", customers["customer_id"].reindex(scores.index))
     return scores.sort_values("clv_12m", ascending=False)

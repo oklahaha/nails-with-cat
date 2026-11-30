@@ -107,7 +107,7 @@ function mockSummary(today: string): AnalyticsSummaryRow[] {
     row('model_check', '預計會回來', 0.81, { n: 391 }),
     row('model_check', '預計不會回來', 0.09, { n: 851 }),
     row('model_check', 'AUC', 0.94, { n: 1242 }),
-    row('finding', '回訪節奏', 1, { text: '眼睫毛顧客平均約 29 日回來，比整甲（約 36 日）快。' }),
+    row('finding', '回訪節奏', 1, { text: '會再來的顧客之中，眼睫毛一般約 29 日回來，比整甲（約 36 日）快。' }),
     row('finding', '收入', 2, { text: '消費最多的 20% 顧客帶來 57% 收入。' }),
   ];
 }

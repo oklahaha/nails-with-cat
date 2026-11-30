@@ -36,8 +36,9 @@ WINDOW_DAYS = 60
 # Train on first visits before this date, test on those from it on
 SPLIT_DATE = pd.Timestamp("2025-07-01")
 
+# No "left a phone": 電話 is today's, and customers who came back had more chances to give one
 PREDICTORS = ["lashes", "both", "top_up_only", "spend_100", "price_unknown", "weekend",
-              "evening", "q2", "q3", "q4", "has_phone", "deposit_paid", "year_2025_on"]
+              "evening", "q2", "q3", "q4", "deposit_paid", "year_2025_on"]
 
 
 def first_visit_table(frames: Frames, window: int = WINDOW_DAYS) -> pd.DataFrame:
@@ -71,8 +72,6 @@ def first_visit_table(frames: Frames, window: int = WINDOW_DAYS) -> pd.DataFrame
     quarter = first["date"].dt.quarter
     for q in (2, 3, 4):
         t[f"q{q}"] = (quarter == q).astype(int)
-    customers = frames.customers.set_index("customer_id")
-    t["has_phone"] = (customers["phone"].reindex(t.index).fillna("") != "").astype(int)
     # 訂金 is recorded from 2023; blank before (treated as not known = 0 with its own year effect)
     t["deposit_paid"] = g["deposit"].agg(lambda s: bool(s.fillna(False).any())).reindex(t.index).astype(int)
     t["year_2025_on"] = (first["date"] >= pd.Timestamp("2025-01-01")).astype(int)

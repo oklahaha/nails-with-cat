@@ -15,6 +15,7 @@ from analysis.clean import (
     STATUS_DONE,
     STATUS_NO_SHOW,
     Frames,
+    studio_today,
 )
 from analysis.features import SERVICES
 
@@ -112,7 +113,7 @@ def checks(frames: Frames) -> pd.DataFrame:
         "No show rows": int((a["status"] == STATUS_NO_SHOW).sum()),
         "upcoming 預約 rows (after OBSERVATION_END)": len(frames.upcoming),
         # Today's bookings: after OBSERVATION_END, so upcoming, though some may be over by now
-        "  of which today": int((frames.upcoming["date"] == pd.Timestamp.today().normalize()).sum()),
+        "  of which today": int((frames.upcoming["date"] == pd.Timestamp(studio_today())).sum()),
         "customers with an upcoming booking": int(frames.customers["has_upcoming_booking"].sum()),
         "visits (customer behaviour rows)": int((a["role"] == ROLE_VISIT).sum()),
         "visits with blank 收費": int(frames.visits["price"].isna().sum()),

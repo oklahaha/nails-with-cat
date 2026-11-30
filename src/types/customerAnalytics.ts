@@ -6,7 +6,7 @@
 
 /** One 客人分析 row. */
 export type CustomerInsight = {
-  /** 顧客ID */
+  /** 顧客ID; '' for a customer without one, who is matched by name */
   customerId: string;
   /** 顧客姓名 at the time of the run; the 顧客 row's name wins after a rename */
   name: string;

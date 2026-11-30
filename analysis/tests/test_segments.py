@@ -5,7 +5,6 @@ import pytest
 from analysis.segments import (
     cluster_matrix,
     customer_features,
-    eta_squared,
     one_time_segment,
     rfm_scores,
     rfm_segment,

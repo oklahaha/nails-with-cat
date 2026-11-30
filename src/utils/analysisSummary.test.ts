@@ -152,10 +152,20 @@ describe('analysisSummary', () => {
   });
 
   it('finds a customer by 顧客ID, or by name without one', () => {
-    const a = analytics([], [insight({ customerId: 'C1', name: '甲' }), insight({ customerId: '', name: '乙' })]);
+    // The analysis writes a blank 顧客ID, with the name, for a customer without one
+    const a = analytics(
+      [],
+      [
+        insight({ customerId: 'C1', name: '甲' }),
+        insight({ customerId: 'C2', name: '乙', segment: '一次客' }),
+        insight({ customerId: '', name: '乙' }),
+      ]
+    );
     expect(insightFor(a, { id: 'C1', name: '改了名' })?.name).toBe('甲');
-    expect(insightFor(a, { id: '', name: '乙' })?.customerId).toBe('');
+    expect(insightFor(a, { id: '', name: '乙' })).toMatchObject({ customerId: '', segment: '活躍熟客' });
     expect(insightFor(a, { id: 'C9', name: '甲' })).toBeUndefined();
+    // A customer without a 顧客ID never gets a namesake's row
+    expect(insightFor(a, { id: '', name: '甲' })).toBeUndefined();
   });
 
   it('lists findings in their order, skipping rows without a sentence', () => {

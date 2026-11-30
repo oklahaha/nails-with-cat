@@ -35,11 +35,10 @@ export default function SegmentCustomersScreen() {
   );
 
   const openCustomer = (row: InsightRow) => {
-    // Rows without a 顧客ID in the sheet are found by name
-    const hasId = customers.some((c) => c.id === row.customerId);
+    // Rows without a 顧客ID (customers without one in the sheet) are found by name
     router.push({
       pathname: '/customer-details',
-      params: hasId ? { id: row.customerId, name: row.name } : { name: row.name },
+      params: row.customerId ? { id: row.customerId, name: row.name } : { name: row.name },
     });
   };
 
@@ -55,7 +54,7 @@ export default function SegmentCustomersScreen() {
         { paddingBottom: Math.max(insets.bottom, spacing.md) },
       ]}
       data={rows}
-      keyExtractor={(c) => c.customerId}
+      keyExtractor={(c) => c.customerId || c.name}
       ListHeaderComponent={
         <View style={styles.header}>
           <Text style={styles.title}>

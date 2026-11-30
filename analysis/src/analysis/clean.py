@@ -23,6 +23,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,7 @@ import pandas as pd
 # Google Sheets serial dates count days from this day (same as Excel's 1900 system
 # after its leap-year bug): serial 1 is 1899-12-31.
 SHEETS_EPOCH = datetime(1899, 12, 30)
+STUDIO_TZ = ZoneInfo("Asia/Hong_Kong")
 
 SPECIAL_SERVICE = "特別事項"
 STATUS_BOOKED = "預約"
@@ -130,15 +132,18 @@ def serial_to_minutes(value: Any, time_of_day: bool) -> float:
 
     Sheets stores both as a fraction of a day (0.5 = 12:00 or 12 hours). For a
     time of day only the fractional part counts, since a cell holding a full
-    date-time is a whole number of days plus the time. Durations keep the
-    whole value. Text like "14:30" or "2:30:00" is read as h:mm[:ss]. Rounded
-    to the minute, because 1/1440 isn't exact in binary.
+    date-time is a whole number of days plus the time. A duration number is
+    read as Code.gs's toMinutes_ reads it: below 1 a fraction of a day, from 1
+    up plain minutes (what the app writes where the sheet's Durations are
+    digits). Text like "14:30" or "2:30:00" is read as h:mm[:ss]. Rounded to
+    the minute, because 1/1440 isn't exact in binary.
     """
     if isinstance(value, bool) or value is None or value == "":
         return np.nan
     if isinstance(value, (int, float)):
-        days = value % 1 if time_of_day else value
-        return float(round(days * 24 * 60))
+        if time_of_day:
+            return float(round(value % 1 * 24 * 60))
+        return float(round(value * 24 * 60 if 0 < value < 1 else value))
     match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?", str(value).strip())
     if match:
         hours, minutes = int(match.group(1)), int(match.group(2))
@@ -279,6 +284,11 @@ LINK_UNMATCHED = "unmatched"  # text that is neither (free-text notes, deleted c
 LINK_BLANK = "blank"  # 顧客姓名 empty
 
 
+def customer_key(customers: pd.DataFrame) -> pd.Series:
+    """Each 顧客 row's key: its 顧客ID, or for a row without one its name, as in Code.gs."""
+    return customers["customer_id"].where(customers["customer_id"] != "", customers["name"])
+
+
 def link_customers(appointments: pd.DataFrame, customers: pd.DataFrame) -> pd.DataFrame:
     """Add `customer_id` (None when unlinked), `link_method` and `notes_customer`.
 
@@ -286,10 +296,11 @@ def link_customers(appointments: pd.DataFrame, customers: pd.DataFrame) -> pd.Da
     shared by several customers stay unlinked rather than guessing.
     `notes_customer` holds the name from a "顧客: <name>" note, which is only
     counted, never linked (those names are ambiguous duplicates).
+    `customer_id` is the customer's key (customer_key), so a customer without
+    a 顧客ID gets their name.
     """
     ids = set(customers.loc[customers["customer_id"] != "", "customer_id"])
-    # A customer without a 顧客ID is keyed by name, as in Code.gs
-    named = customers.assign(key=customers["customer_id"].where(customers["customer_id"] != "", customers["name"]))
+    named = customers.assign(key=customer_key(customers))
     names = named[named["name"] != ""].groupby("name")["key"].agg(list)
 
     def resolve(text: str) -> tuple[str | None, str]:
@@ -319,13 +330,19 @@ def link_customers(appointments: pd.DataFrame, customers: pd.DataFrame) -> pd.Da
 # ---------------------------------------------------------------------------
 
 
+def studio_today(now: datetime | None = None) -> date:
+    """Today in Hong Kong: on a UTC server the 03:00 run would otherwise still be yesterday."""
+    return (now or datetime.now(STUDIO_TZ)).astimezone(STUDIO_TZ).date()
+
+
 def default_observation_end(appointments: pd.DataFrame, today: date | None = None) -> pd.Timestamp:
     """The latest customer booking date before `today`: the last day that has surely happened.
 
-    Not the latest 已完成 date, which depends on 已完成 being kept up. Today's own
-    bookings are left out, since some of them may not have happened yet.
+    `today` defaults to the studio's (studio_today). Not the latest 已完成 date,
+    which depends on 已完成 being kept up. Today's own bookings are left out,
+    since some of them may not have happened yet.
     """
-    cutoff = pd.Timestamp(today or date.today())
+    cutoff = pd.Timestamp(today or studio_today())
     rows = appointments[~appointments["is_special"] & (appointments["date"] < cutoff)]
     if rows.empty:
         raise ValueError("No bookings before today to take OBSERVATION_END from; pass it explicitly")
@@ -367,7 +384,9 @@ def build_frames(
     """Link bookings to customers and split them into visits / No show / upcoming.
 
     `appointments` and `customers` come from clean_appointments / clean_customers.
-    `today` (default: the real date) only matters when `observation_end` is None.
+    `today` (default: the studio's date) only matters when `observation_end` is None.
+    `customers` gains `key` (customer_key), the `customer_id` their bookings
+    carry, which is their name when they have no 顧客ID.
     """
     linked = link_customers(appointments, customers)
     end = pd.Timestamp(observation_end) if observation_end is not None else default_observation_end(linked, today)
@@ -388,7 +407,8 @@ def build_frames(
 
     upcoming = linked[linked["role"] == ROLE_UPCOMING]
     customers = customers.copy()
-    customers["has_upcoming_booking"] = customers["customer_id"].isin(set(upcoming["customer_id"]))
+    customers["key"] = customer_key(customers)
+    customers["has_upcoming_booking"] = customers["key"].isin(set(upcoming["customer_id"]))
 
     def part(role: str) -> pd.DataFrame:
         return linked[linked["role"] == role].sort_values(["customer_id", "start"]).reset_index(drop=True)

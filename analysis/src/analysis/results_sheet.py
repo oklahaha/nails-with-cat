@@ -1,6 +1,6 @@
 """Write the results to the separate analysis spreadsheet (never the source sheet).
 
-Two tabs, each fully replaced on every run and read by header name, like the
+Three tabs, each fully replaced on every run and read by header name, like the
 source sheet:
 
 * 客人分析: one row per customer (from scores.customer_scores)
@@ -15,11 +15,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
+from analysis.clean import STUDIO_TZ
 from analysis.config import Settings
 from analysis.scores import CHURN_HORIZON_DAYS
 from analysis.sheets import _sheets_service
@@ -28,11 +28,10 @@ WRITE_SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 CUSTOMERS_TAB = "客人分析"
 FORECAST_TAB = "預測"
 SUMMARY_TAB = "分析摘要"
-STUDIO_TZ = ZoneInfo("Asia/Hong_Kong")
 
-# Sheet header → scores column. 顧客ID first, as the app would key on it.
+# Sheet header → scores column. 顧客ID first, as the app keys on it (blank: by 顧客姓名).
 CUSTOMER_COLUMNS = {
-    "顧客ID": "customer_id",
+    "顧客ID": "sheet_customer_id",
     "顧客姓名": "name",
     "分群": "segment",
     "P(alive)": "p_alive",
@@ -77,8 +76,12 @@ def run_timestamp(now: datetime | None = None) -> str:
 
 
 def cell(value: Any, decimals: int | None = None) -> Any:
-    """A value as the Sheets API takes it: dates as YYYY-MM-DD, NaN/NaT as blank."""
-    if value is None or (isinstance(value, float) and np.isnan(value)) or value is pd.NaT:
+    """A value as the Sheets API takes it: dates as YYYY-MM-DD, NaN/NaT as blank.
+
+    So is ±inf (an odds ratio's interval bound when everyone with some
+    first-visit feature came back, say), which the API rejects.
+    """
+    if value is None or (isinstance(value, (float, np.floating)) and not np.isfinite(value)) or value is pd.NaT:
         return ""
     if isinstance(value, pd.Timestamp):
         return value.strftime("%Y-%m-%d")
@@ -135,22 +138,33 @@ def check_target(settings: Settings) -> str:
     return target
 
 
+def padded(rows: list[list[Any]], grid: dict) -> list[list[Any]]:
+    """`rows` filled out with "" to the tab's old grid (none for a new tab), so writing them blanks the rest."""
+    width = max([grid.get("columnCount", 0), *map(len, rows)])
+    height = max(grid.get("rowCount", 0), len(rows))
+    return [[*row, *[""] * (width - len(row))] for row in rows] + [[""] * width for _ in range(height - len(rows))]
+
+
 def write_results(settings: Settings, tables: dict[str, list[list[Any]]]) -> None:
     """Replace each tab's contents with its table, adding missing tabs first.
+
+    Each table is padded with blanks to the tab's old grid and all are
+    written in one request, so a longer table from last night can't be left
+    under tonight's, and a write the API refuses leaves last night's results
+    in place rather than empty tabs.
 
     The service account is only a Viewer on the source sheet, and
     check_target refuses the source ID, so this can't touch the bookings.
     """
     target = check_target(settings)
     sheets = _sheets_service(settings, WRITE_SCOPES).spreadsheets()
-    existing = {s["properties"]["title"] for s in sheets.get(spreadsheetId=target).execute()["sheets"]}
-    missing = [tab for tab in tables if tab not in existing]
+    grids = {s["properties"]["title"]: s["properties"].get("gridProperties", {})
+             for s in sheets.get(spreadsheetId=target).execute()["sheets"]}
+    missing = [tab for tab in tables if tab not in grids]
     if missing:
         sheets.batchUpdate(spreadsheetId=target, body={
             "requests": [{"addSheet": {"properties": {"title": tab}}} for tab in missing]}).execute()
-    # Clear first, so a shorter table doesn't leave old rows below it
-    sheets.values().batchClear(spreadsheetId=target, body={"ranges": [f"'{tab}'" for tab in tables]}).execute()
     sheets.values().batchUpdate(spreadsheetId=target, body={
         "valueInputOption": "RAW",
-        "data": [{"range": f"'{tab}'!A1", "values": rows} for tab, rows in tables.items()],
+        "data": [{"range": f"'{tab}'!A1", "values": padded(rows, grids.get(tab, {}))} for tab, rows in tables.items()],
     }).execute()

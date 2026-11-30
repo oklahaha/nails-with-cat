@@ -12,7 +12,7 @@ forecast use 收費 as charged, so they move to the new prices on their own.
   a set for 補眼睫毛, and is left out of the regression and the 價錢 summary rows
 * realisation: per service and year, the share of bookings at the list price
   and the mean difference
-* price_regression: OLS of 收費 on service and year dummies (full sets, 手),
+* price_regression: OLS of 收費 on service and year dummies (full sets: 手, and 眼睫毛),
   and on the add-ons for the years they're recorded (2025 on), whose
   coefficients can be read against the list's +$60 / +$120 / +$100 / $0
 """
@@ -98,13 +98,15 @@ def realisation(visits: pd.DataFrame) -> pd.DataFrame:
 def price_regression(visits: pd.DataFrame):
     """Two OLS fits with robust (HC3) standard errors.
 
-    1. all years, full sets for 手: price ~ service + year (what changed over time)
+    1. all years, full sets for 手 (and 眼睫毛): price ~ service + year (what changed over time)
     2. 2025 on, 整甲 / 整甲 + 眼睫毛 for 手: price ~ service + 複雜款 + 延長 + 拆甲
        (what each add-on really adds, against the list)
     """
     # 角蛋白 is a different, cheaper service: left out so it doesn't read as a discount
     visits = visits[~is_keratin(visits)]
-    full = visits[visits["service"].isin(["整甲", "眼睫毛", "整甲 + 眼睫毛"]) & (visits["hand_foot"] == "手")
+    # The app saves 眼睫毛 with 手/腳 blank, as in summary.price_rows
+    full = visits[visits["service"].isin(["整甲", "眼睫毛", "整甲 + 眼睫毛"])
+                  & ((visits["hand_foot"] == "手") | (visits["service"] == "眼睫毛"))
                   & visits["price"].notna() & (visits["date"].dt.year >= 2023)].copy()
     full["year"] = full["date"].dt.year.astype(str)
     by_year = smf.ols("price ~ C(service, Treatment('整甲')) + C(year, Treatment('2023'))", data=full).fit(cov_type="HC3")

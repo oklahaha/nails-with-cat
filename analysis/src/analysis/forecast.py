@@ -32,6 +32,9 @@ REGULAR_WEDNESDAY_OFF_FROM = pd.Timestamp("2026-01-07")
 
 # Words in 特別事項 that mark a planned day away from the studio
 DAY_OFF_PATTERN = "放假|旅行|鄉下|澳門|大陸|北上|翻來|清明|過年|新年"
+# Day-off notes are written shortly before (a 旅行 a week ahead), so a back-test
+# origin only gets those this close; later ones it couldn't have known
+DAYS_OFF_KNOWN_AHEAD = pd.Timedelta(days=14)
 
 
 def weekly_series(visits: pd.DataFrame, start: pd.Timestamp, end: pd.Timestamp) -> pd.DataFrame:
@@ -120,7 +123,8 @@ def rolling_origin(y: pd.Series, exog: pd.DataFrame, forecasters: dict[str, Fore
                    origins: list[pd.Timestamp], horizon: int) -> pd.DataFrame:
     """Back-test: at each origin, fit on weeks up to it and forecast the next `horizon` weeks.
 
-    No random splits: every forecast only sees the past of its origin. Returns
+    No random splits: every forecast only sees the past of its origin, and of
+    the planned days off only those in the next DAYS_OFF_KNOWN_AHEAD. Returns
     one row per origin × model × step ahead with the actual value.
     """
     rows = []
@@ -130,6 +134,9 @@ def rolling_origin(y: pd.Series, exog: pd.DataFrame, forecasters: dict[str, Fore
         future = future[future.index.isin(y.index)]
         if len(future) == 0:  # not .empty, which is also true with no exog columns
             continue
+        if "days_off" in future:
+            known = future.index <= pd.Timestamp(origin) + DAYS_OFF_KNOWN_AHEAD
+            future = future.assign(days_off=future["days_off"].where(known, 0))
         for name, forecaster in forecasters.items():
             predicted = forecaster(train, exog.loc[train.index], future)
             for step, (week, value) in enumerate(zip(future.index, predicted), start=1):

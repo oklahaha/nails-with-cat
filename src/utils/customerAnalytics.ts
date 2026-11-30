@@ -52,16 +52,30 @@ export function hasFreshAnalytics(
 export type InsightRow = CustomerInsight & { phone?: string };
 
 /**
+ * The 顧客 row for an analysis row: by 顧客ID, since names can change, or for
+ * a customer without one (a blank 顧客ID in the results too) by name.
+ */
+function customerFinder(customers: Customer[]): (row: CustomerInsight) => Customer | undefined {
+  const byId = new Map(customers.filter((c) => c.id).map((c) => [c.id, c]));
+  // The first row of a name, as Code.gs and the analysis key them
+  const byName = new Map<string, Customer>();
+  for (const c of customers) if (!c.id && !byName.has(c.name)) byName.set(c.name, c);
+  return (row) => (row.customerId ? byId.get(row.customerId) : byName.get(row.name));
+}
+
+/**
  * Rows with the customer's current name and phone (the 顧客 list is newer than
- * the run), minus those who have booked or visited since it. Matched by
- * 顧客ID, since names can change.
+ * the run), minus those who have booked or visited since it.
  */
 function currentRows(
   rows: CustomerInsight[],
   customers: Customer[],
   appointments: Appointment[]
 ): InsightRow[] {
-  const byId = new Map(customers.filter((c) => c.id).map((c) => [c.id, c]));
+  const findCustomer = customerFinder(customers);
+  // The customers going by each name: rows without a 顧客ID sharing it are one customer
+  const named = new Map<string, Set<string>>();
+  for (const c of customers) named.set(c.name, (named.get(c.name) ?? new Set()).add(c.id));
   const latest = new Map<string, string>();
   for (const apt of appointments) {
     if (!isCustomerBooking(apt)) continue;
@@ -70,11 +84,12 @@ function currentRows(
   }
   const out: InsightRow[] = [];
   for (const row of rows) {
-    const customer = byId.get(row.customerId);
+    const customer = findCustomer(row);
     const name = customer?.name ?? row.name;
     const last = latest.get(name);
-    // Any later date is a visit or a booking made since the run saw lastVisit
-    if (last && last > row.lastVisit) continue;
+    // Any later date is a visit or a booking made since the run saw lastVisit.
+    // Bookings only carry a name, so with a namesake it may be theirs: keep the row.
+    if (last && last > row.lastVisit && (named.get(name)?.size ?? 0) < 2) continue;
     out.push({ ...row, name, phone: customer?.phone || undefined });
   }
   return out;
@@ -159,11 +174,11 @@ export function segmentCustomers(
   customers: Customer[],
   segment: string
 ): InsightRow[] {
-  const byId = new Map(customers.filter((c) => c.id).map((c) => [c.id, c]));
+  const findCustomer = customerFinder(customers);
   return analytics.customers
     .filter((c) => c.segment === segment)
     .map((row) => {
-      const customer = byId.get(row.customerId);
+      const customer = findCustomer(row);
       return { ...row, name: customer?.name ?? row.name, phone: customer?.phone || undefined };
     })
     .sort((a, b) => b.clv12m - a.clv12m || b.lastVisit.localeCompare(a.lastVisit));

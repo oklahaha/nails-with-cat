@@ -25,8 +25,3 @@ def test_concentration_extremes():
     assert INF.concentration(pd.Series([10.0] * 50))["gini"] == pytest.approx(0, abs=1e-9)
     one = INF.concentration(pd.Series([0.0] * 99 + [100.0]))
     assert one["top_10pct_share"] == 1.0 and one["gini"] > 0.95
-
-
-def test_km_medians_without_censoring_is_the_sample_median():
-    gaps = pd.DataFrame({"category": ["x"] * 5, "gap_days": [10, 20, 30, 40, 50], "event": [1] * 5})
-    assert INF.km_medians(gaps).loc["x", "median_days"] == 30

@@ -8,9 +8,10 @@ computed by the same code notebooks/04 uses.
 
 Items (項目):
 
-* gap_median: median days between visits per service (Kaplan–Meier, CI)
+* gap_median: median days between visits per service among customers who
+  come back (mixture cure model, CI from resampling customers)
 * never_return: share of visits after which the customer never came back
-  (mixture cure model, CI), per service
+  (the same model and CI), per service
 * new_return: share of new customers back within 60 days, per first service
   and 全部 (Wilson CI); first visits in the last 2 years
 * new_return_source: the same per 來源, once the column exists and a source
@@ -23,7 +24,8 @@ Items (項目):
 * model_check: how the 60-day return model did on the last 6 months it can
   be checked on (the app shows it as "how much to trust these numbers")
 * new_return_period (+ new_return_trend_p): new customers' return rate per
-  half-year and the chi-square p-value for "it changed"
+  half-year and the p-value for "the last differs from the first" (2 × 2
+  chi-square, or Fisher's exact test when counts are small)
 * first_visit_factor: odds ratio (CI) per first-visit feature;
   first_visit_model: the whole model's likelihood-ratio p and its AUC on
   later customers
@@ -74,7 +76,7 @@ FORECAST_ORIGINS = 13
 PREDICTOR_LABEL = {
     "lashes": "第一次做眼睫毛", "both": "第一次做整甲 + 眼睫毛", "top_up_only": "第一次只做補",
     "spend_100": "第一次消費較高", "price_unknown": "收費未記錄", "weekend": "週末來", "evening": "晚上來",
-    "q2": "4–6 月來", "q3": "7–9 月來", "q4": "10–12 月來", "has_phone": "有留電話",
+    "q2": "4–6 月來", "q3": "7–9 月來", "q4": "10–12 月來",
     "deposit_paid": "有付訂金", "year_2025_on": "2025 年後的新客",
 }
 
@@ -88,9 +90,10 @@ def gap_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
     gaps = inter_visit_gaps(days, end)
     gaps = gaps[gaps["category"].isin(SV.MODEL_CATEGORIES)]
     rows = []
-    for cat, r in INF.km_medians(gaps).iterrows():
-        rows.append(_row("gap_median", CATEGORY_LABEL[cat], r["median_days"], r["ci_low"], r["ci_high"], r["gaps"]))
+    # The cure model's median among returners: Kaplan–Meier's would count those who never return as long gaps
     for cat, r in SV.fit_cure(gaps).iterrows():
+        rows.append(_row("gap_median", CATEGORY_LABEL[cat], r["median_days_if_returning"], r["median_ci_low"],
+                         r["median_ci_high"], r["gaps"]))
         rows.append(_row("never_return", CATEGORY_LABEL[cat], r["cured_fraction"], r["cured_ci_low"],
                          r["cured_ci_high"], r["gaps"]))
     return rows
@@ -111,7 +114,8 @@ def new_customer_rows(frames: Frames, days: pd.DataFrame) -> list[dict]:
         if r["n"] >= MIN_GROUP:
             rows.append(_row("new_return", group, r["rate"], r["ci_low"], r["ci_high"], r["n"]))
     if "source" in frames.customers.columns:
-        source = frames.customers.set_index("customer_id")["source"].reindex(f.index).fillna("")
+        # By the key visits carry, as in scores.customer_scores
+        source = frames.customers.drop_duplicates("key").set_index("key")["source"].reindex(f.index).fillna("")
         known = source != ""
         for group, r in INF.rate_table(f.loc[known, "back"], source[known]).iterrows():
             if r["n"] >= MIN_GROUP:
@@ -171,7 +175,7 @@ def model_check_rows(days: pd.DataFrame, end: pd.Timestamp, landmarks: pd.DataFr
 
 
 def new_return_trend_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
-    """New customers' 60-day return rate per half-year (last 3 years), and a chi-square test across them."""
+    """New customers' 60-day return rate per half-year (last 3 years), and a test of the first against the last."""
     f = first_visits(days)
     f = f[~f["left_truncated"] & (f["first_visit"] + pd.Timedelta(days=60) <= end)
           & (f["first_visit"] > end - pd.DateOffset(years=3))].copy()
@@ -183,8 +187,10 @@ def new_return_trend_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
     rows = [_row("new_return_period", period, r["rate"], r["ci_low"], r["ci_high"], r["n"])
             for period, r in table.sort_index().iterrows()]
     if len(table) >= 2:
-        test = INF.chi_square(pd.crosstab(f.loc[f["period"].isin(table.index), "period"], f["back"]))
-        rows.append(_row("new_return_trend_p", "chi-square", test["p_value"], n=test["n"]))
+        # First period against the last, which is what the finding's 由…變為… compares (2 × 2, Fisher when small)
+        ends = f[f["period"].isin([table.index[0], table.index[-1]])]
+        test = INF.chi_square(pd.crosstab(ends["period"], ends["back"]))
+        rows.append(_row("new_return_trend_p", test["test"], test["p_value"], n=test["n"]))
     return rows
 
 
@@ -219,13 +225,14 @@ def spend_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
 
 
 def price_rows(frames: Frames) -> list[dict]:
-    """Today's list price vs what was charged in the last PRICE_WINDOW_DAYS, per full set (手)."""
+    """Today's list price vs what was charged in the last PRICE_WINDOW_DAYS, per full set (手, and 眼睫毛)."""
     from analysis import pricing as PR
 
     end = frames.observation_end
     v = frames.visits
+    # The app saves 眼睫毛 with 手/腳 blank
     v = v[(v["date"] > end - pd.Timedelta(days=PRICE_WINDOW_DAYS)) & v["service"].isin(FULL_SETS)
-          & (v["hand_foot"] == "手") & v["price"].notna()].copy()
+          & ((v["hand_foot"] == "手") | (v["service"] == "眼睫毛")) & v["price"].notna()].copy()
     v = v[~PR.is_keratin(v)]  # the rows compare against 嫁接睫毛's list price
     if v.empty:
         return []
@@ -305,9 +312,11 @@ def findings(rows: pd.DataFrame) -> list[dict]:
     if {"整甲", "眼睫毛"} <= set(gaps.index):
         n, l = gaps.loc["整甲"], gaps.loc["眼睫毛"]
         if l["high"] < n["low"]:
-            out.append(("回訪節奏", f"眼睫毛顧客平均約 {l['value']:.0f} 日回來，比整甲（約 {n['value']:.0f} 日）快。"))
+            out.append(("回訪節奏", f"會再來的顧客之中，眼睫毛一般約 {l['value']:.0f} 日回來，"
+                                    f"比整甲（約 {n['value']:.0f} 日）快。"))
         else:
-            out.append(("回訪節奏", f"整甲約 {n['value']:.0f} 日、眼睫毛約 {l['value']:.0f} 日回來一次，分別不大。"))
+            out.append(("回訪節奏", f"會再來的顧客之中，整甲一般約 {n['value']:.0f} 日、眼睫毛約 {l['value']:.0f} 日"
+                                    f"回來一次，分別不大。"))
     never = get("never_return")
     if len(never):
         out.append(("流失", f"每次做完，約 {round(never['value'].min() * 100)}–{_pct(never['value'].max())} 的顧客之後沒有再來。"))
@@ -330,8 +339,9 @@ def findings(rows: pd.DataFrame) -> list[dict]:
     significant = factors[(factors["low"] > 1) | (factors["high"] < 1)] if len(factors) else factors
     for label, r in significant.iterrows():
         more = r["value"] > 1
+        # An odds ratio, not a ratio of chances (6.8 on a 40% base is about 2× the chance), so 勝算
         out.append(("新客", f"{label}的新客較{'常' if more else '少'}回頭"
-                            f"（機會約 {r['value']:.1f} 倍{'，人數少，僅供參考' if r['high'] / max(r['low'], 1e-9) > 5 else ''}）。"))
+                            f"（回頭勝算約 {r['value']:.1f} 倍{'，人數少，僅供參考' if r['high'] / max(r['low'], 1e-9) > 5 else ''}）。"))
     if "LLR p" in model.index and model.loc["LLR p", "value"] >= 0.05:
         out.append(("新客", "其他第一次來店的記錄（時段、收費、訂金等）都看不出誰會回頭；記錄「來源」可助找出原因。"))
     sources = get("new_return_source")

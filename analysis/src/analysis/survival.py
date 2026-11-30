@@ -22,6 +22,9 @@ MODEL_CATEGORIES = [NAILS, LASHES, BOTH]
 # The fixed rule the personal one replaces: no visit for 6 weeks = churned
 FIXED_RULE_DAYS = 42
 
+# Customer resamples behind fit_cure's intervals: about 9 s per service at the real sheet's size
+CURE_BOOTSTRAP_REPS = 200
+
 
 def gaps_until(days: pd.DataFrame, cutoff: pd.Timestamp) -> pd.DataFrame:
     """The gaps as they looked on `cutoff`: only visits up to it, open gaps censored there.
@@ -181,19 +184,43 @@ def fit_cure(gaps: pd.DataFrame, by: str = "category") -> pd.DataFrame:
     explicitly, S(t) = π + (1 − π)·S_u(t), with π the cured ("never coming
     back") fraction and S_u a Weibull for those who will return. It splits
     "whether" from "when", which the Cox model mixes into one hazard.
-    Returns π, the median gap of returners and the AIC against a plain Weibull.
+    Returns π and the median gap of returners λ·(ln 2)^(1/ρ), each with a 95%
+    percentile interval from refitting on customers drawn with replacement
+    (CURE_BOOTSTRAP_REPS times, fixed seed), and the AIC against a plain Weibull.
+    Customers, not gaps: a customer's gaps follow their own rhythm, so taking
+    them as independent (the fit's own delta-method intervals) is too narrow.
     """
+    rng = np.random.default_rng(0)
     rows = {}
     for group, g in gaps.groupby(by):
-        durations = g["gap_days"].clip(lower=0.5)
-        cure = MixtureCureFitter(base_fitter=WeibullFitter()).fit(durations, g["event"])
-        plain = WeibullFitter().fit(durations, g["event"])
-        lam, rho = cure.summary.loc["lambda_", "coef"], cure.summary.loc["rho_", "coef"]
-        lo, hi = cure.summary.loc["cured_fraction_", ["coef lower 95%", "coef upper 95%"]]
-        rows[group] = {"gaps": len(g), "cured_fraction": cure.cured_fraction_, "cured_ci_low": lo, "cured_ci_high": hi,
-                       "median_days_if_returning": lam * np.log(2) ** (1 / rho),
-                       "aic_cure": cure.AIC_, "aic_weibull": plain.AIC_}
+        durations, events = g["gap_days"].clip(lower=0.5).to_numpy(float), g["event"].to_numpy()
+        cure, pi, median = _fit_mixture(durations, events)
+        customer = pd.factorize(g["customer_id"])[0]
+        n = customer.max() + 1
+        boot = []
+        for _ in range(CURE_BOOTSTRAP_REPS):
+            # Times each customer was drawn, as a weight on each of their gaps (warm-started: a third faster)
+            w = np.bincount(rng.integers(0, n, n), minlength=n)[customer]
+            drawn = w > 0
+            try:
+                boot.append(_fit_mixture(durations[drawn], events[drawn], w[drawn], cure.params_.to_numpy())[1:])
+            except Exception:  # noqa: BLE001 - one resample the fit can't handle mustn't fail the night's rows
+                continue
+        # None fitted: the estimates stand, with no interval (written blank)
+        (pi_low, median_low), (pi_high, median_high) = (
+            np.percentile(boot, [2.5, 97.5], axis=0) if boot else np.full((2, 2), np.nan)
+        )
+        rows[group] = {"gaps": len(g), "cured_fraction": pi, "cured_ci_low": pi_low, "cured_ci_high": pi_high,
+                       "median_days_if_returning": median, "median_ci_low": median_low,
+                       "median_ci_high": median_high, "aic_cure": cure.AIC_,
+                       "aic_weibull": WeibullFitter().fit(durations, events).AIC_}
     return pd.DataFrame(rows).T
+
+
+def _fit_mixture(durations, events, weights=None, start=None) -> tuple[MixtureCureFitter, float, float]:
+    """The cure model, its π and the returners' median gap λ·(ln 2)^(1/ρ)."""
+    cure = MixtureCureFitter(base_fitter=WeibullFitter()).fit(durations, events, weights=weights, initial_point=start)
+    return cure, cure.cured_fraction_, cure.lambda_ * np.log(2) ** (1 / cure.rho_)
 
 
 # The stratified Cox model's scoring, kept to compare with the landmark models

@@ -59,7 +59,7 @@ export type VisitRhythm = RangeItem & {
   neverReturn: number | null;
 };
 
-/** Median days between visits per full set, with the share that never come back. */
+/** Median days between visits per full set among customers who come back, with the share that never do. */
 export function visitRhythm(analytics: CustomerAnalytics): VisitRhythm[] {
   const never = new Map(rowsFor(analytics, 'never_return').map((r) => [r.group, r.value]));
   return rowsFor(analytics, 'gap_median')
@@ -204,13 +204,17 @@ export function newCustomerSources(
   };
 }
 
-/** The analysis row for one customer: by 顧客ID, or by name for customers without one. */
+/**
+ * The analysis row for one customer: by 顧客ID, or for a customer without one
+ * the row without one by name, never a namesake's with a 顧客ID.
+ */
 export function insightFor(
   analytics: CustomerAnalytics,
   customer: Pick<Customer, 'id' | 'name'>
 ): CustomerInsight | undefined {
-  if (customer.id) return analytics.customers.find((c) => c.customerId === customer.id);
-  return analytics.customers.find((c) => c.name === customer.name);
+  return analytics.customers.find((c) =>
+    customer.id ? c.customerId === customer.id : !c.customerId && c.name === customer.name
+  );
 }
 
 /** 0.364, 0.29, 0.44 → 36%（29–44%）; the interval only when known. */

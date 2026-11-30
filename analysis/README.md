@@ -28,14 +28,14 @@ analysis/
                      cnbd.py      MBG/CNBD-k (regular, Erlang-k gaps): P(alive), simulated visits, CLV
                      segments.py  behaviour features, k-means segments, RFM baseline
                      forecast.py  weekly series, baselines, SARIMAX, rolling-origin back-tests
-                     inference.py Wilson intervals, chi-square / Fisher, spend tests, KM medians, Gini
+                     inference.py Wilson intervals, chi-square / Fisher, spend tests, Gini
                      first_visit.py what makes new customers return: logistic, tree, random forest
                      capacity.py  booked hours per day, overlapping bookings, ceiling check
                      pricing.py   the app's list price per booking, price realisation, OLS
                      sequences.py service transitions (Markov), add-on association rules (Apriori)
                      scores.py    the final per-customer table (return, churn, P(alive), CLV, segment)
                      summary.py   the 分析摘要 rows for the app's 洞察 view
-                     results_sheet.py writes 客人分析 / 預測 to the results spreadsheet
+                     results_sheet.py writes 客人分析 / 預測 / 分析摘要 to the results spreadsheet
                      pipeline.py load → clean → split, used by run.py and the notebooks
                      run.py      the one command to run everything
   notebooks/         (gitignored) 01_eda.ipynb, 02_retention_survival_clv.ipynb, 03_segmentation_forecast.ipynb,
@@ -108,33 +108,43 @@ writes the results spreadsheet. The notebooks load the cache through
 
 ### The results spreadsheet
 
-Both tabs are replaced in full on every run and are meant to be read by header name.
-Dates are `YYYY-MM-DD` text, so readers don't depend on the spreadsheet's locale.
+The tabs are replaced in full on every run and are meant to be read by header name. Each
+table is padded with blank cells out to its tab's old size, and all are written in one
+request, so a longer table from the night before can't be left under tonight's, and a write
+the API refuses leaves the previous night's results rather than empty tabs. Blank, NaN and
+infinite numbers are written as empty cells. Dates are `YYYY-MM-DD` text, so readers don't
+depend on the spreadsheet's locale.
 
 * **客人分析**: one row per customer with a visit, highest CLV first: 顧客ID, 顧客姓名, 分群
   (segment), P(alive), 預計下次到訪 (blank = not expected within a year), 流失 (churn flag),
-  60日內回來機率, 12個月CLV (HK$), 上次到訪, 到訪次數, 已有預約, 更新時間.
+  60日內回來機率, 12個月CLV (HK$), 上次到訪, 到訪次數, 已有預約, 更新時間. 顧客ID is blank for a
+  customer without one in 顧客: the job keys them by name, as `Code.gs` does, and the app finds
+  them by name.
   60日內回來機率, 流失 and 預計下次到訪 come from the landmark logistic models (`returns.py`:
   flag when P < 0.5 and nothing is booked; the date is where P(return within h) reaches 0.5).
   P(alive) and 12個月CLV come from MBG/CNBD-k (`cnbd.py`) × each customer's own mean spend.
   notebooks/04 has the back-tests behind both choices.
 * **分析摘要**: small chart-ready numbers for the app's 統計 → 洞察 view (iOS), one per row:
   項目, 分類, 子分類, 數值, 下限, 上限 (95% interval where there is one), 人數, 更新時間. Items are
-  visit rhythm and never-return share per service, new-customer return rate per first service
+  visit rhythm (the median gap among customers who come back, from the mixture cure model; its
+  interval comes from refitting on resampled customers, since each one's gaps follow their own
+  rhythm) and never-return share per service, new-customer return rate per first service
   and per 來源, revenue concentration, next-service mix, monthly workload, and an out-of-sample
   check of the return model (`summary.py`). The long format lets the app add charts without the
   sheet's layout changing.
 * **預測**: the next 12 weeks, Monday to Sunday: 預計預約 and 預計收入 with 80% bands,
   已知休息日 (days off already noted in the sheet), 更新時間. These are *fulfilled* bookings:
-  full weeks hide turned-away demand.
+  full weeks hide turned-away demand. Its back-test (forecast_mae) gives each origin only the
+  day-off notes for the 14 days after it, since notes are written shortly before.
 
 The script refuses to write if `ANALYSIS_SPREADSHEET_ID` equals `SOURCE_SPREADSHEET_ID`, and the
 service account is only a Viewer on the source sheet, so the bookings can't be changed.
 
 ### Running on a schedule
 
-**Everything runs nightly, with no hand steps.** This server's crontab (server time is Hong Kong)
-runs the full job and then re-runs every notebook:
+**Everything runs nightly, with no hand steps.** This server's crontab (server time is Hong Kong;
+the job itself takes "today" in Hong Kong time whatever the server's zone) runs the full job and
+then re-runs every notebook:
 
 ```cron
 0 3 * * * cd $HOME/nails-with-cat/analysis && $HOME/.local/bin/uv run python -m analysis.run --refresh >> data/cron.log 2>&1; $HOME/.local/bin/uv run python -m analysis.notebooks >> data/notebooks.log 2>&1
@@ -143,11 +153,14 @@ runs the full job and then re-runs every notebook:
 * `analysis.run --refresh`: fetches the sheet, refits every model, and writes 客人分析, 預測 and
   分析摘要, which holds every analysis from the notebooks as numbers plus plain-language
   findings (`summary.py`). A failing summary section is logged and skipped, so it can't stop the
-  rest from reaching the app. Takes about 2 minutes.
+  rest from reaching the app. Takes about 2 minutes, plus about 30 s for the resampled
+  customers behind the visit-rhythm intervals.
 * `analysis.notebooks` (after `;`, so it runs even if the first part fails): re-executes
   notebooks 01–04 in place from the cache, so their tables and charts are always current, and
   stamps each with its run time. A failing notebook is reported in `data/notebooks.log` and the
-  others still run.
+  others still run. `inference.km_medians` (Kaplan–Meier median gaps) has been removed, as the
+  job no longer uses it: a notebook that still calls it fails until it's updated, and can take
+  the function from git history.
 
 The app reads the results through Apps Script each time 統計 opens (at most every 6 hours) or
 on pull-to-refresh. New insights reach it without any change: add a section to `summary.py` that
@@ -172,6 +185,13 @@ Don't use GitHub Actions for this while the repo is public: its logs are public 
 job handles customer data. A failed run only leaves the results a day older, and 統計 goes back
 to its 久未回來 list once they're more than 7 days old.
 
+### Deploy order: blank 顧客ID in 客人分析
+
+Pull this version on the server and run the job once by hand
+(`uv run python -m analysis.run --refresh`) before the app update that reads it ships. The
+old job wrote a customer's name into 顧客ID when they had no 顧客ID; the new one leaves it
+blank, and the new app reads 顧客ID as an ID (and finds those customers by 顧客姓名).
+
 ### What stays out of git
 
 The repo is public, so `.gitignore` keeps out `.env`, `secrets/`, `data/` and
@@ -183,13 +203,17 @@ text cells before ever un-ignoring them. `.easignore` keeps all of `analysis/` o
 
 * Cells are fetched with `valueRenderOption=UNFORMATTED_VALUE` and
   `dateTimeRenderOption=SERIAL_NUMBER`: dates arrive as days since 1899-12-30, times and
-  durations as fractions of a day. No display strings are parsed. Cells that really hold text
-  (a date typed as `5/11/2022`) are read day-first, as `Code.gs` does, and counted.
+  durations as fractions of a day. A Duration of 1 or more is plain minutes, as `Code.gs`'s
+  `toMinutes_` reads it (the app writes minutes where the sheet's Durations are digits). No
+  display strings are parsed. Cells that really hold text (a date typed as `5/11/2022`) are
+  read day-first, as `Code.gs` does, and counted.
 * Columns are found by header name, as in `Code.gs`. 顧客's 來源 (how the customer found the
   studio, recorded by the app) is optional: blank for everyone until the column exists.
 * Cleaning rules (customer linking, what counts as a visit, OBSERVATION_END, the Duration
   problem on AppSheet rows) are documented in `clean.py` and checked with counts in section 1
-  of `01_eda.ipynb`.
+  of `01_eda.ipynb`. A 顧客 row without a 顧客ID is keyed by its name throughout, as its
+  bookings name it. OBSERVATION_END defaults to the last booking date before today in Hong
+  Kong.
 
 ## How the app uses the results
 
@@ -210,5 +234,6 @@ Phone ◀──JSON── Apps Script: listCustomerAnalytics ◀─────�
     stays well ahead of today (11 days at the shortest on the first run).
   * **顧客分群** and **未來 12 週**.
 * Both customer lists drop anyone who has booked or visited since the run, using the bookings the
-  app already has, and match on 顧客ID so renames keep working.
+  app already has, and match on 顧客ID so renames keep working (by name for a customer without
+  one). Bookings carry only a name, so a name two customers share drops no one.
 * With results missing or over 7 days old, 統計 shows 久未回來 as before.
