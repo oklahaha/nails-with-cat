@@ -12,13 +12,14 @@ import { colors, spacing, type } from '@/constants/theme';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useHideTabBarOnScroll, useTabBarInset } from '@/hooks/useTabBarVisibility';
 import type { Appointment } from '@/types/appointment';
-import { addDays, todayIsoDate } from '@/utils/dates';
+import { useToday } from '@/hooks/useNow';
+import { addDays } from '@/utils/dates';
 import { formatDateHeader, groupAppointmentsByDate } from '@/utils/groupByDate';
 
 type Section = { date: string; data: Appointment[] };
 
 export default function AppointmentsScreen() {
-  const today = todayIsoDate();
+  const today = useToday();
   const { scrollHandlers } = useHideTabBarOnScroll();
   const tabBarInset = useTabBarInset();
   const { appointments, loading, refreshing, error, reload } = useAppointments({

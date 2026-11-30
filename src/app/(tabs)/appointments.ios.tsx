@@ -33,11 +33,12 @@ import { ListSkeleton } from '@/components/swiftui/SwiftSkeleton';
 import { SwiftStateView } from '@/components/swiftui/SwiftStateView';
 import { useAppointments } from '@/hooks/useAppointments';
 import type { Appointment } from '@/types/appointment';
-import { addDays, todayIsoDate } from '@/utils/dates';
+import { useToday } from '@/hooks/useNow';
+import { addDays } from '@/utils/dates';
 import { formatDateHeader, groupAppointmentsByDate } from '@/utils/groupByDate';
 
 export default function AppointmentsScreen() {
-  const today = todayIsoDate();
+  const today = useToday();
   const tomorrow = addDays(today, 1);
   const { appointments, loading, error, reload } = useAppointments({ from: today });
   const hideTabBarOnScroll = useHideTabBarOnScrollModifiers({ enabled: !loading });
