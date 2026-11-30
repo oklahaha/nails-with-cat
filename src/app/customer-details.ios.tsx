@@ -50,14 +50,14 @@ import { colors } from '@/constants/theme';
 import { useCustomerAppointments } from '@/hooks/useAppointments';
 import { useCustomerAnalytics } from '@/hooks/useCustomerAnalytics';
 import { removeCustomer, saveCustomer } from '@/hooks/customerWrites';
-import { findCachedCustomer } from '@/hooks/useCustomers';
+import { useLiveCustomer } from '@/hooks/useCustomers';
 import { NO_SHOW } from '@/types/appointment';
-import type { Customer } from '@/types/customer';
 import type { CustomerInsight } from '@/types/customerAnalytics';
 import { insightFor } from '@/utils/analysisSummary';
 import { formatPercent, hasFreshAnalytics, segmentDescription } from '@/utils/customerAnalytics';
 import { formatShortDate, todayIsoDate } from '@/utils/dates';
 import { instagramHandle, openInstagram } from '@/utils/instagram';
+import { editedCustomerInput } from '@/utils/customerEdit';
 import { formatPhone, localPhone } from '@/utils/phone';
 import { formatMoney } from '@/utils/stats';
 
@@ -73,9 +73,10 @@ export default function CustomerDetailsScreen() {
   const params = useLocalSearchParams<{ id?: string; name: string; edit?: string }>();
   // Pushed inside the appointment details sheet, whose stack draws a back button
   const pushed = useSegments()[0] === 'appointment-details';
-  const [customer, setCustomer] = useState<Customer | undefined>(() =>
-    findCachedCustomer({ id: params.id, name: params.name ?? '' })
-  );
+  const { customer, setCustomer, loading, error } = useLiveCustomer({
+    id: params.id,
+    name: params.name ?? '',
+  });
   const editFirst = params.edit === '1' && customer ? customer : undefined;
   const [editing, setEditing] = useState(editFirst != null);
   const nameText = useNativeState(editFirst?.name ?? '');
@@ -84,12 +85,15 @@ export default function CustomerDetailsScreen() {
   const phoneText = useNativeState(editFirst ? localPhone(editFirst.phone) : '');
   const [nameError, setNameError] = useState<string | null>(null);
   const [source, setSource] = useState(editFirst?.source ?? '');
+  // The customer as editing began: a reload may change `customer` meanwhile
+  const [editBase, setEditBase] = useState(editFirst);
   const [showAllPast, setShowAllPast] = useState(false);
 
   const { analytics } = useCustomerAnalytics();
 
   const history = useCustomerAppointments(
-    customer ? { id: customer.id || undefined, name: customer.name } : undefined
+    customer ? { id: customer.id || undefined, name: customer.name } : undefined,
+    customer
   );
 
   const today = todayIsoDate();
@@ -117,6 +121,18 @@ export default function CustomerDetailsScreen() {
   );
 
   if (!customer) {
+    // Not in the saved list (e.g. added on the other phone): wait for the reload
+    if (loading) return <SwiftStateView title="載入中…" systemImage="person" />;
+    if (error) {
+      return (
+        <SwiftStateView
+          title="未能載入顧客"
+          message={error}
+          systemImage="exclamationmark.triangle"
+          action={{ label: '返回', onPress: close }}
+        />
+      );
+    }
     return (
       <SwiftStateView
         title="找不到此顧客"
@@ -132,6 +148,7 @@ export default function CustomerDetailsScreen() {
     setNameDraft(customer.name);
     phoneText.set(localPhone(customer.phone));
     setSource(customer.source ?? '');
+    setEditBase(customer);
     setNameError(null);
     setEditing(true);
   };
@@ -144,12 +161,11 @@ export default function CustomerDetailsScreen() {
     // Shows at once and is sent in the background; a failure is reported then
     setCustomer(
       saveCustomer(
-        // 來源 only when changed, so an edit never touches a column the sheet may not have yet
-        {
-          name: nameText.get().trim(),
-          phone: phoneText.get(),
-          ...(source !== (customer.source ?? '') ? { source } : {}),
-        },
+        editedCustomerInput(
+          { name: nameText.get(), phone: phoneText.get(), source },
+          editBase ?? customer,
+          customer
+        ),
         customer
       )
     );

@@ -123,6 +123,12 @@ export type NewAppointmentInput = Partial<NailExtras> & {
 
 /** Payload for editing an appointment (Edit screen → API). */
 export type UpdateAppointmentInput = NewAppointmentInput & {
+  /**
+   * The customer name the booking had when the edit began: when customerName
+   * still matches it, the script keeps the customer the sheet has now, which
+   * a rename (here or on the other phone) may have changed since.
+   */
+  customerNameBefore?: string;
   /** 狀態 — left unchanged in the sheet when omitted */
   status?: AppointmentStatus;
   /**

@@ -24,11 +24,12 @@ import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { SourceChips } from '@/components/SourceChips';
 import { useCustomerAppointments } from '@/hooks/useAppointments';
 import { removeCustomer, saveCustomer } from '@/hooks/customerWrites';
-import { findCachedCustomer } from '@/hooks/useCustomers';
+import { useLiveCustomer } from '@/hooks/useCustomers';
 import type { Customer } from '@/types/customer';
 import { showAlert } from '@/utils/alert';
 import { formatShortDate } from '@/utils/dates';
 import { instagramHandle, openInstagram } from '@/utils/instagram';
+import { editedCustomerInput } from '@/utils/customerEdit';
 import { formatPhone, localPhone } from '@/utils/phone';
 
 function close() {
@@ -40,20 +41,35 @@ function close() {
 export default function CustomerDetailsScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id?: string; name: string }>();
-  const [customer, setCustomer] = useState<Customer | undefined>(() =>
-    findCachedCustomer({ id: params.id, name: params.name ?? '' })
-  );
+  const { customer, setCustomer, loading, error } = useLiveCustomer({
+    id: params.id,
+    name: params.name ?? '',
+  });
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [source, setSource] = useState('');
+  // The customer as editing began: a reload may change `customer` meanwhile
+  const [editBase, setEditBase] = useState<Customer>();
   const [nameError, setNameError] = useState<string | null>(null);
   const history = useCustomerAppointments(
-    customer ? { id: customer.id || undefined, name: customer.name } : undefined
+    customer ? { id: customer.id || undefined, name: customer.name } : undefined,
+    customer
   );
 
   // e.g. the web page was reloaded, so the customer list isn't loaded
   if (!customer) {
+    if (loading) return <StateView loading title="載入中…" />;
+    if (error) {
+      return (
+        <StateView
+          tone="error"
+          title="未能載入顧客"
+          message={error}
+          action={{ label: '返回', onPress: close }}
+        />
+      );
+    }
     return (
       <StateView
         icon="person"
@@ -68,6 +84,7 @@ export default function CustomerDetailsScreen() {
     setName(customer.name);
     setPhone(localPhone(customer.phone));
     setSource(customer.source ?? '');
+    setEditBase(customer);
     setNameError(null);
     setEditing(true);
   };
@@ -78,9 +95,9 @@ export default function CustomerDetailsScreen() {
       return;
     }
     // Shows at once and is sent in the background; a failure is reported then
-    // 來源 only when changed, so an edit never touches a column the sheet may not have yet
-    const sourceChange = source !== (customer.source ?? '') ? { source } : {};
-    setCustomer(saveCustomer({ name: name.trim(), phone, ...sourceChange }, customer));
+    setCustomer(
+      saveCustomer(editedCustomerInput({ name, phone, source }, editBase ?? customer, customer), customer)
+    );
     setEditing(false);
   };
 

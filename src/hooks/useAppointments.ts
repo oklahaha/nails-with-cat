@@ -1,4 +1,3 @@
-import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import {
@@ -7,6 +6,7 @@ import {
   listFinishedPhotoAppointments,
   type ListAppointmentsOptions,
 } from '@/services/appointmentsApi';
+import { startedBeforeBackground, useFocusReload } from '@/hooks/useFocusReload';
 import type { Appointment } from '@/types/appointment';
 import type { CustomerKey } from '@/types/customer';
 import { readStored, removeStored, writeStored } from '@/utils/persistentStorage';
@@ -79,7 +79,13 @@ function setCache(key: string, list: Appointment[]): void {
   }, 1000);
 }
 /** Requests in flight per key, so a prefetch and a screen load share one call. */
-const inflight = new Map<string, Promise<Appointment[]>>();
+const inflight = new Map<string, { request: Promise<Appointment[]>; startedAt: number }>();
+let customerRevision = 0;
+
+/** Booking names and phones come from the sheet, since a cached name can pass to someone else. */
+export function appointmentsCustomerChanged(): void {
+  customerRevision++;
+}
 
 function rangeKey({ from, to }: ListAppointmentsOptions): string {
   return `${from ?? ''}|${to ?? ''}`;
@@ -106,11 +112,20 @@ export function loadAppointments(range: ListAppointmentsOptions): Promise<Appoin
 }
 
 function fetchCached(key: string, load: () => Promise<Appointment[]>): Promise<Appointment[]> {
-  let request = inflight.get(key);
+  const running = inflight.get(key);
+  if (running && startedBeforeBackground(running.startedAt)) {
+    // Run again once it's done, so its older answer can't land last
+    return running.request.catch(() => {}).then(() => fetchCached(key, load));
+  }
+  let request = running?.request;
   if (!request) {
     const startedAt = Date.now();
+    const revision = customerRevision;
     request = load()
       .then((data) => {
+        // A rename can finish while a history read with the old name is in flight.
+        // Retry before that result reaches this list or any overlapping list.
+        if (revision !== customerRevision) return undefined;
         // A reload that started earlier but answered later mustn't bring back
         // the old copies of rows a later-started one already returned
         const current = withRows(key, data, (id) => {
@@ -123,8 +138,9 @@ function fetchCached(key: string, load: () => Promise<Appointment[]>): Promise<A
         spreadFresh(key, merged, startedAt);
         return merged;
       })
-      .finally(() => inflight.delete(key));
-    inflight.set(key, request);
+      .finally(() => inflight.delete(key))
+      .then((data) => data ?? fetchCached(key, load));
+    inflight.set(key, { request, startedAt });
   }
   return request;
 }
@@ -154,9 +170,7 @@ function withRows(
 /**
  * Copy the rows a reload of `fromKey` just returned into every other cached
  * list holding them. Without this a list not reloaded (the timetable's month
- * while the push sync reloads only today onwards) keeps an old copy, and No
- * show or 保留訂金, which send every column, would write the old values back
- * over the other phone's edit.
+ * while the push sync reloads only today onwards) keeps an old copy.
  */
 function spreadFresh(fromKey: string, fresh: Appointment[], startedAt: number): void {
   for (const apt of fresh) {
@@ -177,6 +191,32 @@ export function prefetchAppointments(range: ListAppointmentsOptions): void {
   loadAppointments(range).catch(() => {
     // Ignored: the screen shows the error if it loads this range itself
   });
+}
+
+/**
+ * Load a customer's bookings again, e.g. once an edit to them is in the sheet:
+ * a read under their new name may have finished before it got there. The rows
+ * also reach every other cached list (spreadFresh), with the new name and phone.
+ */
+export function refreshCustomerAppointments(customer: CustomerKey): Promise<void> {
+  return fetchCached(customerKey(customer), () => listCustomerAppointments(customer)).then(
+    () => {},
+    // Ignored: the details screen shows its own load's error, and reloads on focus
+    () => {}
+  );
+}
+
+/**
+ * A customer's confirmed phone change on their cached bookings at once, so a
+ * WhatsApp button can't use the old number while their history reloads.
+ * Matched by name and the old number: a name alone can be someone else's.
+ */
+export function setCachedCustomerPhone(name: string, from?: string, to?: string): void {
+  if (!from || from === to) return;
+  const theirs = (apt: Appointment) => apt.customerName === name && apt.phone === from;
+  for (const [key, list] of cache) {
+    if (list.some(theirs)) setCache(key, list.map((apt) => (theirs(apt) ? { ...apt, phone: to } : apt)));
+  }
 }
 
 /** Look up an appointment already loaded by any screen, e.g. to edit it. */
@@ -350,8 +390,15 @@ export function settleAppointment(id: string, apt: Appointment | null): void {
   applyToCache(id, apt);
 }
 
+/**
+ * Bookings as this phone last saved or deleted them (null), by 預約ID, for
+ * lists kept apart from the cache (a pinned customer history).
+ */
+const savedHere = new Map<string, Appointment | null>();
+
 function applyToCache(id: string, apt: Appointment | null): void {
   const shown = apt && applyPhotoOps(apt, photoOps);
+  savedHere.set(id, shown);
   for (const [key, list] of cache) {
     const next = withAppointment(key, list, id, shown);
     if (next !== list) setCache(key, next);
@@ -379,24 +426,6 @@ function fromCoveringRange(from: string | undefined, to: string | undefined) {
     }
   }
   return undefined;
-}
-
-/**
- * Show a customer's new name and phone on their cached bookings, as Apps
- * Script renames their 預約資料 rows too. `phone` is undefined to keep it.
- */
-export function renameCachedCustomer(from: string, to: string, phone?: string): void {
-  for (const [key, list] of cache) {
-    if (!list.some((apt) => apt.customerName === from)) continue;
-    setCache(
-      key,
-      list.map((apt) =>
-        apt.customerName === from
-          ? { ...apt, customerName: to, phone: phone ?? apt.phone }
-          : apt
-      )
-    );
-  }
 }
 
 type Result = {
@@ -460,11 +489,7 @@ export function useAppointments(
     [from, to, enabled]
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load])
-  );
+  useFocusReload(load);
 
   // Re-render when a save or delete elsewhere changes this range's cache
   const snapshot = useCacheSnapshot(key);
@@ -534,11 +559,7 @@ export function useFinishedPhotoAppointments() {
     }
   }, []);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load])
-  );
+  useFocusReload(load);
 
   const current = useCacheSnapshot(FINISHED_PHOTOS_KEY);
   const appointments = typeof current === 'number' ? undefined : current;
@@ -561,7 +582,16 @@ export function useCachedFinishedPhotoAppointments(): Appointment[] {
  * 顧客資料. Cached like date ranges, so the appointment details screen can
  * open any of them, and reloaded whenever the screen regains focus.
  */
-export function useCustomerAppointments(customer: CustomerKey | undefined) {
+export function useCustomerAppointments(
+  customer: CustomerKey | undefined,
+  /**
+   * The customer a details screen shows. For one without a 顧客ID, whose name
+   * may pass to someone else, the history is then that screen's own: shown
+   * from its own loads, and loaded again only when this changes (their save
+   * on this phone confirmed), not on focus.
+   */
+  shown?: object
+) {
   const key = customer ? customerKey(customer) : '';
   const [result, setResult] = useState<Result>(() => ({
     key,
@@ -572,12 +602,15 @@ export function useCustomerAppointments(customer: CustomerKey | undefined) {
 
   const id = customer?.id;
   const name = customer?.name;
+  // What last loaded (see refresh below)
+  const loaded = useRef<{ key: string; shown?: object } | undefined>(undefined);
   const load = useCallback(async () => {
     if (name === undefined) return;
     const requestId = ++requestIdRef.current;
     const k = customerKey({ id, name });
     try {
       const data = await fetchCached(k, () => listCustomerAppointments({ id, name }));
+      loaded.current = { key: k, shown };
       if (requestId !== requestIdRef.current) return;
       setResult({ key: k, appointments: data, error: null, synced: true });
     } catch (e) {
@@ -588,17 +621,34 @@ export function useCustomerAppointments(customer: CustomerKey | undefined) {
         error: e instanceof Error ? e.message : '載入失敗',
       });
     }
-  }, [id, name]);
+  }, [id, name, shown]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load])
+  // Without a 顧客ID only the name identifies them, and the other phone may
+  // have given it to someone else since: once that name has loaded, not on
+  // every focus or return to the app (a failed load still tries again)
+  const refresh = useCallback(() => {
+    if (!id && shown && loaded.current?.key === key && loaded.current.shown === shown) return;
+    return load();
+  }, [id, key, shown, load]);
+  useFocusReload(refresh);
+
+  const snapshot = useCacheSnapshot(key);
+  // Same preference for the cache as useAppointments, so deletes show at once;
+  // a details screen's customer without 顧客ID keeps its own (see `shown`)
+  const own = result.key === key ? result.appointments : undefined;
+  const pinned = !id && shown && own;
+  const current = useMemo(
+    () =>
+      pinned
+        ? // Its own bookings, as this phone has saved or deleted them since
+          pinned.flatMap((apt) => {
+            const now = savedHere.has(apt.id) ? savedHere.get(apt.id) : apt;
+            return now ? [now] : [];
+          })
+        : (cache.get(key) ?? own),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the snapshot tracks the cache
+    [pinned, key, own, snapshot]
   );
-
-  useCacheSnapshot(key);
-  // Same preference for the cache as useAppointments, so deletes show at once
-  const current = cache.get(key) ?? (result.key === key ? result.appointments : undefined);
   const error = result.key === key ? result.error : null;
   const sorted = useMemo(
     () =>

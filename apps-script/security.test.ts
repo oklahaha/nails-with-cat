@@ -109,3 +109,27 @@ describe('spreadsheet write guards', () => {
     expect(writes).not.toContain('=AuditOnly!A1');
   });
 });
+
+describe('newCustomerId_', () => {
+  it('never gives a deleted customer\'s number to someone else', () => {
+    const f = fixture();
+    expect(f.call("newCustomerId_(['1', '2', '3'])")).toBe('4');
+    // 4 was deleted before the next add
+    expect(f.call("newCustomerId_(['1', '2', '3'])")).toBe('5');
+  });
+
+  it('skips the number of a customer deleted before any add since deploying', () => {
+    const f = fixture();
+    // What deleteCustomer_ does with customer 3 before removing the row
+    f.call("rememberCustomerId_('3')");
+    expect(f.call("newCustomerId_(['1', '2'])")).toBe('4');
+  });
+
+  it('never draws a retired number as a random ID', () => {
+    const f = fixture();
+    f.props.LAST_CUSTOMER_ID = '99999999';
+    // The first 8 draws give '88888888' (all digits, retired), then 'ffffffff'
+    f.call('var draws = 0; Math.random = function () { return draws++ < 8 ? 0.5 : 0.95; };');
+    expect(f.call("newCustomerId_(['abcdef12'])")).toBe('ffffffff');
+  });
+});

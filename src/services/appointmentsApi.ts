@@ -28,9 +28,11 @@ import { sheetPhone } from '@/utils/phone';
 /**
  * The booking and photo write format; must be in WRITE_FORMATS in Code.gs,
  * which refuses writes in another one. 3 adds 眼睫毛款式, so a script that
- * would drop it (format 2 only) refuses these writes rather than half-save.
+ * would drop it (format 2 only) refuses these writes rather than half-save;
+ * 4 adds customerNameBefore, which a format-3 script would ignore, putting a
+ * stale customer back over a rename.
  */
-const WRITE_FORMAT = 3;
+const WRITE_FORMAT = 4;
 let writeFormatChecked: Promise<void> | null = null;
 
 /**
@@ -532,12 +534,15 @@ export async function updateCustomer(
     return updated;
   }
 
+  // An older script would ignore `keep` and write back what the other phone changed
+  await ensureWriteFormat();
   const res = await request(APPS_SCRIPT_WEB_APP_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       token: apiToken(),
-      action: 'updateCustomer',
+      // A new action, so a script from before `keep` refuses it rather than ignore `keep`
+      action: 'updateCustomerKeep',
       pushToken: senderPushToken,
       key,
       customer: input,

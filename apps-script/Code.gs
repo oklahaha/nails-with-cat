@@ -141,6 +141,8 @@ const COMPLETE_LOOKBACK_DAYS = 30;
 
 /** 活動 for notes rather than customer bookings: no customer and a blank 狀態. */
 const SPECIAL_SERVICE = '特別事項';
+// Priced from the customer's last full set (topUpPrice.ts)
+const TOP_UP_SERVICES = ['補甲', '補眼睫毛'];
 // Services with 眼睫毛款式, and the style blank rows read as (LASH_STYLE_OPTIONS in services.ts)
 const LASH_SERVICES = ['眼睫毛', '整甲 + 眼睫毛'];
 const DEFAULT_LASH_STYLE = '嫁接睫毛';
@@ -159,14 +161,15 @@ const DEFAULT_COUNTRY_CODE = '852';
 /**
  * The booking and photo write formats this script accepts (WRITE_FORMAT in
  * appointmentsApi.ts), bumped when it changes: 2 is 報價 by photo and 延長's
- * three options, 3 adds 眼睫毛款式. 2 is still taken from the TestFlight build
+ * three options, 3 adds 眼睫毛款式, 4 adds customerNameBefore (2 and 3 are
+ * still taken from builds before it, which send none and write as before). 2 is still taken from the TestFlight build
  * before 眼睫毛款式, whose missing style is written as 嫁接睫毛, the style it
  * priced; a format-2-only script refuses 3, so the new app never saves a
  * 角蛋白's price without its style. The app checks them through ping before
  * writing, and writes in another format are refused, so a phone and script on
  * different versions can't half-save.
  */
-const WRITE_FORMATS = [2, 3];
+const WRITE_FORMATS = [2, 3, 4];
 
 /**
  * An app from before 眼睫毛款式 sends none, which parseAppointmentInput_ writes as
@@ -265,7 +268,9 @@ function doPost(e) {
         if (result.created) notifyCustomerChange_('create', result.customer, body.pushToken);
         return { customer: result.customer };
       }
-      case 'updateCustomer': {
+      // updateCustomerKeep: apps that send `keep` (older ones still send updateCustomer)
+      case 'updateCustomer':
+      case 'updateCustomerKeep': {
         const updated = updateCustomer_(body.key || {}, body.customer || {});
         notifyCustomerChange_('update', updated, body.pushToken);
         return { customer: updated };
@@ -415,12 +420,38 @@ function listAppointments_(from, to) {
  */
 function listCustomerAppointments_(key) {
   const id = String(key.id || '').trim();
-  const name = String(key.name || '').trim();
-  if (!id && !name) throw new Error('id or name is required');
+  const sentName = String(key.name || '').trim();
+  if (!id && !sentName) throw new Error('id or name is required');
 
   const ss = openSpreadsheet_();
   const tz = ss.getSpreadsheetTimeZone();
-  const customers = readCustomers_(ss);
+  let customers;
+  let rows;
+  // Keep the customer lookup and booking scan together so a writer can't
+  // give the old name to someone else between the two reads. Busy: fail (the
+  // app keeps what it has and reloads on focus) rather than read unlocked
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('試算表正忙，請稍後再試');
+  try {
+    customers = readCustomers_(ss);
+    const customer = id ? customers.byId[id] : undefined;
+    if (id && !customer) return [];
+    const name = customer ? customer.name : sentName;
+    rows = readCustomerAppointmentRows_(ss, function (value) {
+      return (id && value === id) || (name && value === name && !customers.byId[value]);
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  if (!rows.length) return [];
+
+  const photos = readPhotos_(ss);
+  return rows.map(function (row) {
+    return toAppointment_(row, customers, tz, photos);
+  });
+}
+
+function readCustomerAppointmentRows_(ss, matches) {
   const sheet = getSheet_(ss, SHEET_APPOINTMENTS);
   const headers = readHeaders_(sheet);
   const customerCol = headers.indexOf(COL.customerName);
@@ -428,9 +459,6 @@ function listCustomerAppointments_(key) {
   if (customerCol === -1) throw new Error('Column not found: ' + COL.customerName);
   if (lastRow < 2) return [];
 
-  const matches = function (value) {
-    return (id && value === id) || (name && value === name);
-  };
   const cells = sheet.getRange(2, customerCol + 1, lastRow - 1, 1).getDisplayValues();
   let first = -1;
   let last = -1;
@@ -442,15 +470,9 @@ function listCustomerAppointments_(key) {
   if (first === -1) return [];
 
   const block = sheet.getRange(first + 2, 1, last - first + 1, headers.length);
-  const rows = toRows_(headers, block.getValues(), block.getDisplayValues());
-  const photos = readPhotos_(ss);
-  return rows
-    .filter(function (row) {
-      return cellText_(row, COL.id) && matches(cellText_(row, COL.customerName));
-    })
-    .map(function (row) {
-      return toAppointment_(row, customers, tz, photos);
-    });
+  return toRows_(headers, block.getValues(), block.getDisplayValues()).filter(function (row) {
+    return cellText_(row, COL.id) && matches(cellText_(row, COL.customerName));
+  });
 }
 
 /** One 預約資料 row as the app's Appointment shape, with its photos from readPhotos_. */
@@ -947,14 +969,15 @@ function updateAppointment_(id, input, writeId) {
   const hasStatus = input.status != null;
   const status = hasStatus ? String(input.status).trim() : null;
   const ss = openSpreadsheet_();
-  // Read before the lock and the row lookup: AppSheet doesn't take the lock,
-  // so rows it deletes meanwhile would shift the row found below
-  const customers = readCustomers_(ss);
-  const customer = customers.byName[a.customerName];
 
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
+    // Read in the lock, so a rename just made is seen, and before the row
+    // lookup: AppSheet doesn't take the lock, so rows it deletes meanwhile
+    // would shift the row found below
+    const customers = readCustomers_(ss);
+    let customer = customers.byName[a.customerName];
     const sheet = getSheet_(ss, SHEET_APPOINTMENTS);
     const found = findAppointmentRow_(sheet, id);
     const headers = found.headers;
@@ -1014,14 +1037,35 @@ function updateAppointment_(id, input, writeId) {
     const currentCustomer = cellText_(current, COL.customerName);
     const storesId =
       currentCustomer && customers.byId[currentCustomer] && !customers.byName[currentCustomer];
+    // The form left the customer as it opened: keep the cell as the sheet has it
+    // now, so a stale copy can't undo a rename made meanwhile (on either phone),
+    // read as toAppointment_ does, ID first. Not for 特別事項, which has no customer
+    const keepCustomer =
+      Boolean(currentCustomer) &&
+      a.service !== SPECIAL_SERVICE &&
+      input.customerNameBefore != null &&
+      String(input.customerNameBefore).trim() === a.customerName;
+    if (keepCustomer) {
+      customer = customers.byId[currentCustomer] || customers.byName[currentCustomer];
+      const keptName = customer ? customer.name : currentCustomer;
+      // A top-up's price came from the form's customer's last visit
+      if (keptName !== a.customerName && TOP_UP_SERVICES.indexOf(a.service) !== -1) {
+        throw new Error('此預約的顧客剛被修改，請重新開啟再儲存');
+      }
+      a.customerName = keptName;
+      // View repeats the customer's name unless the app sent one
+      if (input.view == null) a.view = a.customerName;
+    }
     const [y, m, d] = a.date.split('-').map(Number);
 
     const cells = {};
     cells[COL.service] = plainText_(a.service);
     cells[COL.notes] = plainText_(a.notes);
-    cells[COL.customerName] = plainText_(
-      storesId && customer && customer.id ? customer.id : a.customerName
-    );
+    if (!keepCustomer) {
+      cells[COL.customerName] = plainText_(
+        storesId && customer && customer.id ? customer.id : a.customerName
+      );
+    }
     cells[COL.date] = new Date(y, m - 1, d);
     cells[COL.time] = a.time + ':00';
     cells[COL.duration] =
@@ -1715,7 +1759,10 @@ function createCustomer_(input) {
 
 /**
  * A 顧客ID in the same style as the latest existing one: the next number
- * when IDs are numeric, otherwise a random key of the same length and
+ * when IDs are numeric (above any number issued before too, kept in the
+ * LAST_CUSTOMER_ID script property, so a deleted customer's ID is never
+ * given to someone else: an open app screen follows a customer by ID),
+ * otherwise a random key of the same length and
  * character set (AppSheet keys); 8 hex characters for an empty sheet.
  */
 function newCustomerId_(ids) {
@@ -1725,11 +1772,14 @@ function newCustomerId_(ids) {
   });
 
   const sample = ids.length ? ids[ids.length - 1] : '';
+  const retiredUpTo = Number(PropertiesService.getScriptProperties().getProperty('LAST_CUSTOMER_ID') || 0);
   if (/^\d+$/.test(sample)) {
     const max = ids.reduce(function (m, id) {
       return /^\d+$/.test(id) ? Math.max(m, Number(id)) : m;
     }, 0);
-    return String(max + 1);
+    const next = String(Math.max(max, retiredUpTo) + 1);
+    rememberCustomerId_(next);
+    return next;
   }
 
   let chars = '0123456789abcdef';
@@ -1744,8 +1794,18 @@ function newCustomerId_(ids) {
   do {
     id = '';
     for (let i = 0; i < length; i++) id += chars[Math.floor(Math.random() * chars.length)];
-  } while (existing[id]);
+    // A retired number (LAST_CUSTOMER_ID) counts as taken too
+  } while (existing[id] || (/^\d+$/.test(id) && Number(id) <= retiredUpTo));
   return id;
+}
+
+/** Keep a numeric 顧客ID in LAST_CUSTOMER_ID if it's the highest yet, so it's never issued again. */
+function rememberCustomerId_(id) {
+  if (!/^\d+$/.test(id)) return;
+  const props = PropertiesService.getScriptProperties();
+  if (Number(id) > Number(props.getProperty('LAST_CUSTOMER_ID') || 0)) {
+    props.setProperty('LAST_CUSTOMER_ID', id);
+  }
 }
 
 /**
@@ -1753,10 +1813,10 @@ function newCustomerId_(ids) {
  * also renames the bookings that store the old name, so they stay linked.
  */
 function updateCustomer_(key, input) {
-  const name = String(input.name || '').trim();
-  // Stored as typed (digits only); reads add the 852 prefix
-  const phone = String(input.phone || '').replace(/[^\d]/g, '');
-  if (!name) throw new Error('請輸入顧客姓名');
+  const sentName = String(input.name || '').trim();
+  if (!sentName) throw new Error('請輸入顧客姓名');
+  // Fields the edit didn't change keep the sheet's value, which the other phone may have changed
+  const keep = Array.isArray(input.keep) ? input.keep : [];
 
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -1764,14 +1824,25 @@ function updateCustomer_(key, input) {
     const ss = openSpreadsheet_();
     const sheet = getSheet_(ss, SHEET_CUSTOMERS);
     const found = findCustomerRow_(sheet, key);
+    const name = keep.indexOf('name') !== -1 ? found.name : sentName;
+    const phoneCol = found.headers.indexOf(CUST_COL.phone);
+    // Stored as typed (digits only); reads add the 852 prefix
+    const phone = (keep.indexOf('phone') !== -1 && phoneCol !== -1
+      ? String(found.display[phoneCol])
+      : String(input.phone || '')
+    ).replace(/[^\d]/g, '');
 
     if (name !== found.name && readCustomers_(ss).byName[name]) {
       throw new Error('已有同名顧客：' + name);
     }
 
-    sheet.getRange(found.rowIndex, found.nameCol + 1).setValue(plainText_(name));
-    const phoneCol = found.headers.indexOf(CUST_COL.phone);
-    if (phoneCol !== -1) sheet.getRange(found.rowIndex, phoneCol + 1).setValue(phone);
+    // Kept fields stay as the cell has them (a formula, a formatted number)
+    if (keep.indexOf('name') === -1) {
+      sheet.getRange(found.rowIndex, found.nameCol + 1).setValue(plainText_(name));
+    }
+    if (phoneCol !== -1 && keep.indexOf('phone') === -1) {
+      sheet.getRange(found.rowIndex, phoneCol + 1).setValue(phone);
+    }
     const sent = customerSource_(input, found.headers);
     const source = sent.source;
     const headers = sent.needsColumn ? ensureSourceColumn_(sheet, found.headers) : found.headers;
@@ -1809,6 +1880,8 @@ function deleteCustomer_(key) {
     // Already gone, e.g. a delete sent twice: nothing left to do
     if (!found) return '';
     if (found.id) replaceCustomerRefs_(ss, found.id, found.name);
+    // Before the row goes, so the highest number can't come back on the next add
+    rememberCustomerId_(found.id);
     sheet.deleteRow(found.rowIndex);
     SpreadsheetApp.flush();
     return found.name;

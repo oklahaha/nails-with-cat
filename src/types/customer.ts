@@ -24,4 +24,10 @@ export type CustomerInput = {
   phone: string;
   /** 來源; '' clears it, undefined leaves the sheet's value alone. */
   source?: string;
+  /**
+   * Fields the edit didn't change: the script keeps the sheet's value for
+   * them, which the other phone may have changed since. name and phone are
+   * still sent, for scripts from before this.
+   */
+  keep?: ('name' | 'phone')[];
 };

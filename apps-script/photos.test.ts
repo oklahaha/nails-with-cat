@@ -194,16 +194,104 @@ describe('相片 tab', () => {
 
   it('writes only 狀態 for a No show mark, leaving the rest of the row as the sheet has it', () => {
     const f = fixture();
-    f.bookings.rows[0].push('狀態');
-    f.bookings.rows[2].push('預約');
+    f.bookings.rows[0].push('狀態', '顧客姓名');
+    f.bookings.rows[2].push('預約', '陳太');
     f.call(`(function () {
       readCustomers_ = function () { return { byId: {}, byName: {} }; };
-      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '狀態'] }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '狀態', '顧客姓名'] }; };
     })()`);
     // The phone's older copy says 眼睫毛 at $428; the sheet has 整甲 at $218
     const marked = f.call(`updateAppointment_('${ID}', { customerName: 'a', date: '2026-11-26', time: '10:00', service: '眼睫毛', price: 428, status: 'No show', markOnly: true })`);
-    expect(f.bookings.rows[2]).toEqual([ID, '整甲', 218, 'No show']);
-    expect(marked).toMatchObject({ service: '整甲', price: 218, status: 'No show' });
+    expect(f.bookings.rows[2]).toEqual([ID, '整甲', 218, 'No show', '陳太']);
+    expect(marked).toMatchObject({ service: '整甲', price: 218, status: 'No show', customerName: '陳太' });
+  });
+
+  it('keeps a customer renamed meanwhile when the edit left the customer as it was', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名', 'View');
+    f.bookings.rows[2].push('c1', '陳小姐');
+    const headers = "['預約ID', '活動', '收費', '顧客姓名', 'View']";
+    f.call(`(function () {
+      var renamed = { id: 'c1', name: '陳太' };
+      readCustomers_ = function () { return { byId: { c1: renamed }, byName: { '陳太': renamed } }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ${headers} }; };
+    })()`);
+    const base = "date: '2026-11-26', time: '10:00', service: '整甲', price: 300";
+    // The form opened before the rename: it still says 陳小姐
+    const saved = f.call(`updateAppointment_('${ID}', { customerName: '陳小姐', customerNameBefore: '陳小姐', ${base} })`);
+    expect(f.bookings.rows[2][3]).toBe('c1');
+    expect(saved.customerName).toBe('陳太');
+    // View repeats the kept customer's name, not the form's
+    expect(f.bookings.rows[2][4]).toBe('陳太');
+  });
+
+  it("refuses a top-up priced for the form's customer when the sheet has another one now", () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名');
+    f.bookings.rows[2].push('c2');
+    f.call(`(function () {
+      var other = { id: 'c2', name: '李小姐' };
+      readCustomers_ = function () { return { byId: { c2: other }, byName: { '李小姐': other } }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '顧客姓名'] }; };
+    })()`);
+    // The other phone moved the 補甲 to 李小姐 while the form for 陳小姐 was open
+    const edit = `updateAppointment_('${ID}', { customerName: '陳小姐', customerNameBefore: '陳小姐', date: '2026-11-26', time: '10:00', service: '補甲', price: 30 })`;
+    expect(() => f.call(edit)).toThrow('顧客剛被修改');
+    expect(f.bookings.rows[2][2]).toBe(218);
+  });
+
+  it('reads a kept customer cell ID first, as lists do, and leaves it as it is', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名');
+    f.bookings.rows[2].push('c1');
+    f.call(`(function () {
+      var chan = { id: 'c1', name: '陳太' };
+      // Another customer happens to be named c1
+      var other = { id: 'c9', name: 'c1', phone: '90000000' };
+      readCustomers_ = function () { return { byId: { c1: chan, c9: other }, byName: { '陳太': chan, c1: other } }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '顧客姓名'] }; };
+    })()`);
+    const saved = f.call(`updateAppointment_('${ID}', { customerName: '陳太', customerNameBefore: '陳太', date: '2026-11-26', time: '10:00', service: '整甲', price: 300 })`);
+    expect(saved.customerName).toBe('陳太');
+    expect(saved.phone).toBeUndefined();
+    expect(f.bookings.rows[2][3]).toBe('c1');
+  });
+
+  it('reads customers inside the lock, so a rename that finished while waiting for it is seen', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名');
+    f.bookings.rows[2].push('c1');
+    f.call(`(function () {
+      var locked = false;
+      LockService.getScriptLock = function () {
+        return { waitLock: function () { locked = true; }, releaseLock: function () {} };
+      };
+      // The other phone's rename to 陳太 held the lock until this edit got it
+      readCustomers_ = function () {
+        var chan = { id: 'c1', name: locked ? '陳太' : '陳小姐' };
+        var byName = {};
+        byName[chan.name] = chan;
+        return { byId: { c1: chan }, byName: byName };
+      };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '顧客姓名'] }; };
+    })()`);
+    const saved = f.call(`updateAppointment_('${ID}', { customerName: '陳小姐', customerNameBefore: '陳小姐', date: '2026-11-26', time: '10:00', service: '整甲', price: 300 })`);
+    expect(saved.customerName).toBe('陳太');
+  });
+
+  it('clears the customer on a 特別事項 save, though the sheet has one now', () => {
+    const f = fixture();
+    f.bookings.rows[0].push('顧客姓名');
+    f.bookings.rows[2].push('c1');
+    f.call(`(function () {
+      var chan = { id: 'c1', name: '陳太' };
+      readCustomers_ = function () { return { byId: { c1: chan }, byName: { '陳太': chan } }; };
+      findAppointmentRow_ = function () { return { rowIndex: 3, headers: ['預約ID', '活動', '收費', '顧客姓名'] }; };
+    })()`);
+    // The form opened on the 特別事項; the other phone has since made it a booking for c1
+    const saved = f.call(`updateAppointment_('${ID}', { customerName: '', customerNameBefore: '', date: '2026-11-26', time: '10:00', service: '特別事項', notes: '休息' })`);
+    expect(f.bookings.rows[2][3]).toBe('');
+    expect(saved.customerName).toBe('');
   });
 
   it('refuses a mark on a booking since changed to 特別事項, and one without the 相片 tab, before writing', () => {
@@ -250,6 +338,7 @@ describe('相片 tab', () => {
     // 2: the TestFlight build before 眼睫毛款式; 3: this app
     expect(f.call('requireWriteFormat_({ format: 2 })')).toBeNull();
     expect(f.call('requireWriteFormat_({ format: 3 })')).toBeNull();
+    expect(f.call('requireWriteFormat_({ format: 4 })')).toBeNull();
   });
 
   it('puts back only the photo price cells written, formulas as formulas', () => {

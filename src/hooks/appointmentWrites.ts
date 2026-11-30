@@ -19,7 +19,11 @@ import {
 import { syncUpcoming } from '@/hooks/useUpcomingSync';
 import { findCachedCustomer, getCachedCustomers } from '@/hooks/useCustomers';
 import { defineWrite } from '@/hooks/writeQueue';
-import { withdrawWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
+import {
+  releaseWhatsAppConfirmation,
+  supersedeWhatsAppConfirmation,
+  withdrawWhatsAppConfirmation,
+} from '@/hooks/whatsAppConfirmation';
 import {
   addAppointmentPhoto,
   createAppointment,
@@ -105,7 +109,7 @@ function localAppointment(id: string, input: UpdateAppointmentInput, before?: Ap
       ? before.phone
       : undefined;
   const isSpecial = input.service === '特別事項';
-  const { quotesByPath, markOnly: _markOnly, ...fields } = input;
+  const { quotesByPath, markOnly: _markOnly, customerNameBefore: _opened, ...fields } = input;
   // The booking as cached now: its photos may have changed since `before` was opened
   const current = before && (findCachedAppointment(before.id) ?? before);
   return {
@@ -190,10 +194,12 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         // sheet's row as it is now: take it whole, so fields cleared since (left
         // out of it) stay cleared and an older cached copy isn't kept
         const base = repeated || input.markOnly ? {} : local;
-        // A mark's row names the customer as the sheet has it now, maybe another one
-        // without a phone: none, rather than the old customer's
-        const phone = saved.phone || (input.markOnly ? undefined : local.phone);
-        settleAppointment(id, { ...base, ...saved, id: realId, phone });
+        // The answer names the customer as the sheet has them now (a mark, or a
+        // customer the script kept, see customerNameBefore) with their phone, or
+        // none: never the form's copy, which the other phone may have changed
+        const settled = { ...base, ...saved, id: realId, phone: saved.phone };
+        settleAppointment(id, settled);
+        releaseWhatsAppConfirmation(local, settled);
       } catch (e) {
         if (e instanceof AuthError) throw e;
         settleAppointment(id, { ...before, id });
@@ -208,7 +214,8 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
       const saved = await retryOnce(() => createAppointment(input, id));
       if (saved.id !== id) realIds.set(id, saved.id);
       settleCreate(id, saved.id);
-      settleAppointment(id, { ...local, ...saved, phone: saved.phone || local.phone });
+      // The sheet's phone for the customer, or none, as for edits
+      settleAppointment(id, { ...local, ...saved, phone: saved.phone });
     } catch (e) {
       if (e instanceof AuthError) throw e;
       settleCreate(id, null);
@@ -343,6 +350,8 @@ export function saveAppointment(input: UpdateAppointmentInput, before?: Appointm
   // opened), so a failed save goes back to it, 報價 included
   if (before) before = findCachedAppointment(before.id) ?? before;
   const id = before ? (realIds.get(before.id) ?? before.id) : randomId();
+  // A WhatsApp question still held for an earlier save of it would be outdated
+  supersedeWhatsAppConfirmation(id);
   const payload = {
     id,
     input,
@@ -358,6 +367,7 @@ export function saveAppointment(input: UpdateAppointmentInput, before?: Appointm
 /** Delete a booking: it disappears at once, and comes back if the delete fails. */
 export function removeAppointment(apt: Appointment): void {
   const id = realIds.get(apt.id) ?? apt.id;
+  supersedeWhatsAppConfirmation(id);
   setPendingAppointment(id, null);
   sendDelete({ id, apt });
   hapticWarning();

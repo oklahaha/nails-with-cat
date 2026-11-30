@@ -36,6 +36,13 @@ jest.mock('@/hooks/useAppointments', () => ({
   undoPhoto: jest.fn(),
 }));
 jest.mock('@/hooks/useUpcomingSync', () => ({ syncUpcoming: jest.fn() }));
+const mockRelease = jest.fn();
+const mockSupersede = jest.fn();
+jest.mock('@/hooks/whatsAppConfirmation', () => ({
+  releaseWhatsAppConfirmation: (...args: unknown[]) => mockRelease(...args),
+  supersedeWhatsAppConfirmation: (...args: unknown[]) => mockSupersede(...args),
+  withdrawWhatsAppConfirmation: () => {},
+}));
 jest.mock('@/hooks/useCustomers', () => ({
   findCachedCustomer: () => undefined,
   getCachedCustomers: () => null,
@@ -240,6 +247,50 @@ describe('appointment writes', () => {
 
     const undone = mockSettle.mock.calls.at(-1)?.[1] as { quotes?: number[] };
     expect(undone.quotes).toEqual([450]);
+  });
+
+  it('sends the customer the form opened with, though a reload renamed them in the cache', async () => {
+    const { saveAppointment } = load();
+    const opened = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA', customerName: 'A' });
+    mockFindCached.mockReturnValue({ ...opened, customerName: 'B' });
+    mockApi.updateAppointment.mockResolvedValueOnce({ ...opened, customerName: 'B' });
+
+    saveAppointment({ ...input, customerName: 'A', customerNameBefore: 'A' }, opened);
+    await settle();
+    mockFindCached.mockReset();
+
+    // The script keeps B only if it hears the form left A as it opened
+    expect(mockApi.updateAppointment.mock.calls[0][1]).toMatchObject({ customerNameBefore: 'A' });
+    // A WhatsApp question held for an earlier save of the booking is dropped
+    expect(mockSupersede).toHaveBeenCalledWith(opened.id);
+    expect(mockSettle.mock.lastCall?.[1]).toMatchObject({ customerName: 'B' });
+  });
+
+  it("doesn't give the form's customer's phone to the customer the sheet kept", async () => {
+    const { saveAppointment } = load();
+    const opened = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA', customerName: 'A', phone: '85291234567' });
+    // The other phone moved the booking to B, who has no phone
+    mockApi.updateAppointment.mockResolvedValueOnce(makeAppointment({ id: opened.id, customerName: 'B' }));
+
+    const local = saveAppointment({ ...input, customerName: 'A', customerNameBefore: 'A' }, opened);
+    await settle();
+
+    expect(mockSettle.mock.lastCall?.[1]).toMatchObject({ customerName: 'B', phone: undefined });
+    // A held WhatsApp question asks about B as the sheet has them, not A
+    expect(mockRelease).toHaveBeenCalledWith(local, expect.objectContaining({ customerName: 'B', phone: undefined }));
+  });
+
+  it("doesn't keep a phone the sheet's customer no longer has", async () => {
+    const { saveAppointment } = load();
+    const opened = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA', customerName: 'A', phone: '85291234567' });
+    // The other phone cleared A's number while the form was open
+    mockApi.updateAppointment.mockResolvedValueOnce(makeAppointment({ id: opened.id, customerName: 'A' }));
+
+    const local = saveAppointment({ ...input, customerName: 'A', customerNameBefore: 'A' }, opened);
+    await settle();
+
+    expect(mockSettle.mock.lastCall?.[1]).toMatchObject({ customerName: 'A', phone: undefined });
+    expect(mockRelease).toHaveBeenCalledWith(local, expect.objectContaining({ phone: undefined }));
   });
 
   it('gives an edit queued before write ids one before sending it', async () => {

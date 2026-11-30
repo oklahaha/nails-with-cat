@@ -42,7 +42,7 @@ import {
   usePendingPhotos,
 } from '@/hooks/useAppointments';
 import { useCustomers } from '@/hooks/useCustomers';
-import { offerWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
+import { holdWhatsAppConfirmation, offerWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
 import type { Appointment, ServiceType, UpdateAppointmentInput } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
 import { addDays, formatShortDate, minutesToTime, timeToMinutes } from '@/utils/dates';
@@ -85,6 +85,9 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const [customerName, setCustomerName] = useState(
     editing?.customerName ?? initial.customerName ?? ''
   );
+  // As the edit opened, not as `editing` is now (the iOS details pass the live
+  // booking): sent as customerNameBefore, so a rename made meanwhile is kept
+  const [openedCustomerName] = useState(editing?.customerName);
   const [date, setDate] = useState(editing?.date ?? initial.date);
   const [time, setTime] = useState(editing?.time ?? initial.time);
   // Only used by 特別事項, where it's picked rather than derived from the service
@@ -380,7 +383,9 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
     // Always sent, blank for other services (clearing a style left from before), so
     // only an app from before 眼睫毛款式 sends none: the script guards 角蛋白 from those
     const withStyle = { ...input, lashStyle: usesLashStyle(chosen) ? lashStyle : ('' as const) };
-    return editing ? { ...withStyle, status: isSpecial ? '' : status } : withStyle;
+    return editing
+      ? { ...withStyle, status: isSpecial ? '' : status, customerNameBefore: openedCustomerName }
+      : withStyle;
   };
 
   // One save confirmation at a time: a newer one replaces an older one, so two
@@ -457,8 +462,14 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
         addPhotos(saved, 'reference', drafts, drafts.map(quoteNumber));
       }
       hapticSuccess();
-      // Once the form has closed, ask about a WhatsApp confirmation (edits too)
-      offerWhatsAppConfirmation(saved);
+      // Once the form has closed, ask about a WhatsApp confirmation (edits too).
+      // One that left the customer as it opened waits for the sheet's answer,
+      // which may name another customer by now (customerNameBefore)
+      if (editing && text.customerName.trim() === openedCustomerName?.trim()) {
+        holdWhatsAppConfirmation(saved);
+      } else {
+        offerWhatsAppConfirmation(saved);
+      }
       onSaved(saved);
     };
 

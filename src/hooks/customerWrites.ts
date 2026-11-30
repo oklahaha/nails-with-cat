@@ -8,8 +8,16 @@
  * A new customer has no 顧客ID until Apps Script returns one, so it's keyed
  * by name meanwhile; the script finds rows by name when the key has no id.
  */
-import { renameCachedCustomer } from '@/hooks/useAppointments';
-import { setPendingCustomer, settleCustomer } from '@/hooks/useCustomers';
+import {
+  appointmentsCustomerChanged,
+  refreshCustomerAppointments,
+  setCachedCustomerPhone,
+} from '@/hooks/useAppointments';
+import {
+  setPendingCustomer,
+  settleCustomer,
+  undoCustomer,
+} from '@/hooks/useCustomers';
 import { defineWrite } from '@/hooks/writeQueue';
 import {
   AuthError,
@@ -41,10 +49,9 @@ type SavePayload = {
 /** Show the save at once, while it's sent. */
 function showSave({ local, before }: SavePayload): void {
   if (before) {
-    setPendingCustomer(keyOf(before), local);
-    renameCachedCustomer(before.name, local.name, local.phone);
+    setPendingCustomer(keyOf(before), local, before);
   } else {
-    setPendingCustomer(keyOf(local), local);
+    setPendingCustomer(keyOf(local), local, null);
   }
 }
 
@@ -55,37 +62,44 @@ const sendSave = defineWrite<SavePayload>('saveCustomer', {
       const key = keyOf(before);
       try {
         const saved = await updateCustomer(key, input);
-        settleCustomer(key, saved);
-        renameCachedCustomer(local.name, saved.name, saved.phone);
+        appointmentsCustomerChanged();
+        settleCustomer(key, saved, local);
+        setCachedCustomerPhone(before.name, before.phone, saved.phone);
+        // Their bookings as the sheet now has them: a read under a new name may
+        // have finished before the rename got there. Not without a 顧客ID: their
+        // details screen reloads its own (useCustomerAppointments), as a name
+        // can be someone else's
+        if (saved.id) void refreshCustomerAppointments(keyOf(saved));
       } catch (e) {
         if (e instanceof AuthError) throw e;
-        settleCustomer(keyOf(local), before);
-        renameCachedCustomer(local.name, before.name, before.phone);
+        // Back to the sheet's last copy, once no later save is still being sent
+        undoCustomer(key, keyOf(local));
         reportFailure('儲存', before.name, e);
       }
       return;
     }
     const key = keyOf(local);
     try {
-      settleCustomer(key, await createCustomer(input));
+      settleCustomer(key, await createCustomer(input), local);
     } catch (e) {
       if (e instanceof AuthError) throw e;
-      settleCustomer(key, null);
+      undoCustomer(key);
       reportFailure('新增顧客', local.name, e);
     }
   },
 });
 
 const sendDelete = defineWrite<{ customer: Customer }>('deleteCustomer', {
-  restore: ({ customer }) => setPendingCustomer(keyOf(customer), null),
+  restore: ({ customer }) => setPendingCustomer(keyOf(customer), null, customer),
   run: async ({ customer }) => {
     const key = keyOf(customer);
     try {
       await deleteCustomer(key);
+      appointmentsCustomerChanged();
       settleCustomer(key, null);
     } catch (e) {
       if (e instanceof AuthError) throw e;
-      settleCustomer(key, customer);
+      undoCustomer(key);
       reportFailure('刪除', customer.name, e);
     }
   },
@@ -116,6 +130,6 @@ export function saveCustomer(input: CustomerInput, before?: Customer): Customer 
 
 /** Delete a customer: they disappear at once, and come back if it fails. */
 export function removeCustomer(customer: Customer): void {
-  setPendingCustomer(keyOf(customer), null);
+  setPendingCustomer(keyOf(customer), null, customer);
   sendDelete({ customer });
 }
