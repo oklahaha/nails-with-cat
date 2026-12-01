@@ -56,3 +56,9 @@ def test_fit_uses_only_outcomes_known_at_the_cutoff():
     p = model.predict(R.state_at(days[days["date"] <= cutoff], cutoff))
     assert (p[60] >= p[30]).all()
     assert p.to_numpy().min() >= 0 and p.to_numpy().max() <= 1
+    # Outcomes of landmarks after cutoff − h end after the cutoff: changing them must change nothing
+    # (flipped rather than dropped, since dropping rows would also move the standardisation)
+    late = (landmarks["cutoff"] > cutoff - pd.Timedelta(days=60)) & (landmarks["cutoff"] <= cutoff)
+    assert landmarks.loc[late, "y_60"].notna().any()
+    flipped = landmarks.assign(y_60=landmarks["y_60"].where(~late, 1 - landmarks["y_60"]))
+    assert np.array_equal(R.fit(flipped, cutoff, horizons=[60]).models[60].coef_, model.models[60].coef_)

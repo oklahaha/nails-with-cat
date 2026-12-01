@@ -34,16 +34,19 @@ def test_trend_is_called_a_change_only_when_significant():
     assert not any("明顯下降" in t or "明顯上升" in t for t in calm) and any("隨機波動" in t for t in calm)
 
 
-def test_first_visit_factors_only_when_their_interval_excludes_one():
-    texts = _texts([
+def test_first_visit_factors_only_when_the_model_and_their_interval_are_significant():
+    factors = [
         ("first_visit_factor", "第一次做整甲 + 眼睫毛", "both", 6.8, 1.4, 32.3, 528),
         ("first_visit_factor", "週末來", "weekend", 0.9, 0.6, 1.3, 528),
-        ("first_visit_model", "LLR p", "", 0.16, np.nan, np.nan, 528),
-    ])
+    ]
+    texts = _texts(factors + [("first_visit_model", "LLR p", "", 0.01, np.nan, np.nan, 528)])
     # An odds ratio of 6.8 isn't 6.8 times the chance: worded as 勝算
     assert any(t.startswith("第一次做整甲 + 眼睫毛") and "勝算約 6.8 倍" in t and "僅供參考" in t for t in texts)
     assert not any("機會" in t for t in texts)
     assert not any("週末來" in t for t in texts)
+    # The model as a whole no better than chance: of 12 factors, one interval often misses 1 by luck alone
+    texts = _texts(factors + [("first_visit_model", "LLR p", "", 0.16, np.nan, np.nan, 528)])
+    assert not any(t.startswith("第一次做") for t in texts)
     assert any("記錄「來源」" in t for t in texts)
 
 
@@ -111,7 +114,12 @@ def test_trend_compares_the_first_period_with_the_last():
             rows.append((f"p{p}c{i}", first, 200))
             if i < back:
                 rows.append((f"p{p}c{i}", first + pd.Timedelta(days=30), 200))
+    # end − 3 years is 2023-11-30: December's new customers would be a sliver labelled 2023 下半年
+    for i in range(12):
+        rows += [(f"dec{i}", pd.Timestamp("2023-12-01") + pd.Timedelta(days=i), 200),
+                 (f"dec{i}", pd.Timestamp("2023-12-20") + pd.Timedelta(days=i), 200)]
     table = pd.DataFrame(new_return_trend_rows(make_days(rows), pd.Timestamp("2026-11-30")), columns=COLUMNS)
+    assert "2023 下半年" not in set(table["group"])
     test = table[table["item"] == "new_return_trend_p"].iloc[0]
     assert test["n"] == 120 and test["value"] > 0.5
     assert not any("明顯上升" in r["text"] or "明顯下降" in r["text"] for r in findings(table))

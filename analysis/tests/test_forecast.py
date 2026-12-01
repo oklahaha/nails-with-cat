@@ -5,6 +5,7 @@ import pytest
 from analysis.forecast import (
     days_off,
     error_table,
+    final_forecast,
     fourier_terms,
     mean_last_4,
     rolling_origin,
@@ -80,3 +81,18 @@ def test_back_test_only_knows_day_off_notes_for_the_next_two_weeks():
     past, future = seen[0]
     # A 旅行 noted a week ahead: weeks 3 and 4 after the origin can't have had theirs yet
     assert set(past) == {1} and future == [1, 1, 0, 0]
+
+
+def test_final_forecast_starts_after_the_last_complete_week():
+    rng = np.random.default_rng(0)
+    open_days = pd.DatetimeIndex([d for d in pd.date_range("2023-01-02", "2026-11-28") if d.dayofweek != 2])
+    dates = open_days.repeat(rng.integers(1, 4, len(open_days)))
+    visits = _visits(dates, [300.0] * len(dates))
+    no_notes = pd.DataFrame({"date": pd.to_datetime([]), "is_special": pd.Series(dtype=bool),
+                             "notes": pd.Series(dtype=str)})
+    # Ending on Saturday 28 Nov, that week isn't complete: the forecast starts with it (Mon 23 Nov),
+    # right after the last complete week (to Sun 22 Nov)
+    fc = final_forecast(visits, no_notes, pd.Timestamp("2026-11-28"))
+    assert fc.index[0] == pd.Timestamp("2026-11-29") and len(fc) == 12
+    # run.py forecasts from yesterday: run on Monday 30 Nov, the week to Sunday is complete and this week is first
+    assert final_forecast(visits, no_notes, pd.Timestamp("2026-11-29")).index[0] == pd.Timestamp("2026-12-06")

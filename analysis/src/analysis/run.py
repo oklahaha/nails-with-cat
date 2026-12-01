@@ -6,7 +6,9 @@ report and saves the cleaned frames to data/processed/ for the notebooks
 adds segments and the weekly forecast (Phase 3) and the summary numbers for
 the app's 洞察 view (Phase 5), then writes the 客人分析, 預測 and 分析摘要 tabs
 of the separate results spreadsheet (Phase 4; skip with --no-write). Add --refresh to fetch the latest data first, as a scheduled
-run should.
+run should. An end date set by hand (--observation-end or OBSERVATION_END) is
+a back-test and never written, and data whose latest booking is more than
+MAX_DATA_AGE_DAYS old is refused, since the app would show either as tonight's.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from datetime import date
 import pandas as pd
 
 from analysis import quality
+from analysis.clean import studio_today
 from analysis.forecast import final_forecast
 from analysis.results_sheet import (
     CUSTOMERS_TAB,
@@ -35,6 +38,9 @@ from analysis.summary import summary_rows
 from analysis.config import load_settings
 from analysis.pipeline import load_frames
 
+# A latest booking older than this means the source is stale (a copy, not the live sheet), not a holiday
+MAX_DATA_AGE_DAYS = 14
+
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -45,6 +51,8 @@ def main(argv: list[str] | None = None) -> None:
 
     settings = load_settings()
     frames = load_frames(settings, refresh=args.refresh, observation_end=args.observation_end)
+    hand_set = bool(args.observation_end or settings.observation_end)
+    today = pd.Timestamp(studio_today())
 
     with pd.option_context("display.width", 160, "display.max_columns", 30, "display.max_rows", 100):
         print("== Checks ==", quality.checks(frames), sep="\n", end="\n\n")
@@ -72,8 +80,11 @@ def main(argv: list[str] | None = None) -> None:
           f"12-month CLV total HK${scores['clv_12m'].sum():,.0f} (MBG/CNBD-{scores.attrs.get('cnbd_k', '?')})")
     print(scores["segment"].value_counts().to_string(), end="\n\n")
 
-    # Phase 3: weekly forecast of fulfilled bookings and revenue
-    forecast = final_forecast(frames.visits, frames.appointments, frames.observation_end)
+    # Phase 3: weekly forecast of fulfilled bookings and revenue. Nothing was booked between the default
+    # OBSERVATION_END and yesterday, so weeks count as complete up to yesterday: the week that just
+    # finished is in, and the first forecast week is this one
+    forecast_end = frames.observation_end if hand_set else today - pd.Timedelta(days=1)
+    forecast = final_forecast(frames.bookings, frames.appointments, forecast_end)
     forecast.reset_index().to_parquet(out / "forecast.parquet", index=False)
     print("== Forecast (next 12 weeks) ==", forecast.round(1).to_string(), sep="\n")
 
@@ -85,9 +96,18 @@ def main(argv: list[str] | None = None) -> None:
     # Phase 4: the results spreadsheet (never the source sheet)
     if args.no_write:
         return
+    if hand_set:
+        print(f"OBSERVATION_END was set by hand ({frames.observation_end.date()}), so the results spreadsheet "
+              "wasn't written: the app would show these back-dated results as tonight's")
+        return
     if not settings.analysis_spreadsheet_id:
         print("ANALYSIS_SPREADSHEET_ID is not set, so the results spreadsheet wasn't written")
         return
+    age = (today - frames.observation_end).days
+    if age > MAX_DATA_AGE_DAYS:
+        raise SystemExit(f"The latest booking before today is {age} days old ({frames.observation_end.date()}), so the "
+                         "results spreadsheet wasn't written: is SOURCE_SPREADSHEET_ID a stale copy? The app shows "
+                         "the last results until they're 7 days old")
     run_at = run_timestamp()
     write_results(settings, {
         CUSTOMERS_TAB: customer_table(scores, run_at),

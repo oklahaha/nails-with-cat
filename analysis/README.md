@@ -97,7 +97,7 @@ the real sheet only changes `SOURCE_SPREADSHEET_ID`, then share the real sheet a
 uv run python -m analysis.run --refresh   # everything: fetch, clean, model, write the results sheet
 uv run python -m analysis.run             # same, from the cached copy in data/raw/
 uv run python -m analysis.run --no-write  # don't touch the results spreadsheet
-uv run python -m analysis.run --observation-end 2026-09-30   # censor at another date
+uv run python -m analysis.run --observation-end 2026-09-30 --no-write   # censor at another date
 uv run jupyter lab notebooks/             # then open 01_eda.ipynb, 02_…, 03_…, 04_…
 ```
 
@@ -105,6 +105,11 @@ uv run jupyter lab notebooks/             # then open 01_eda.ipynb, 02_…, 03_�
 (one row per customer) and `forecast.parquet` (the next 12 weeks) to `data/processed/`, and
 writes the results spreadsheet. The notebooks load the cache through
 `analysis.pipeline.load_frames()`, so they don't call Google.
+
+The app takes whatever is in the results spreadsheet as that night's results, so `run.py`
+doesn't write it when the end date is set by hand (`--observation-end` or `OBSERVATION_END`: a
+back-test), and refuses (exit 1) when the latest booking before today is more than 14 days old,
+which means the source is a stale copy rather than the live sheet.
 
 ### The results spreadsheet
 
@@ -132,10 +137,12 @@ depend on the spreadsheet's locale.
   and per 來源, revenue concentration, next-service mix, monthly workload, and an out-of-sample
   check of the return model (`summary.py`). The long format lets the app add charts without the
   sheet's layout changing.
-* **預測**: the next 12 weeks, Monday to Sunday: 預計預約 and 預計收入 with 80% bands,
-  已知休息日 (days off already noted in the sheet), 更新時間. These are *fulfilled* bookings:
-  full weeks hide turned-away demand. Its back-test (forecast_mae) gives each origin only the
-  day-off notes for the 14 days after it, since notes are written shortly before.
+* **預測**: the next 12 weeks, Monday to Sunday, starting with this one: 預計預約 and 預計收入 with
+  80% bands, 已知休息日 (days off already noted in the sheet), 更新時間. These are *fulfilled*
+  bookings, counted as the app's 過去 8 週平均 counts them (every customer booking, whether or not
+  it links to a 顧客 row; the workload in 分析摘要 too): full weeks hide turned-away demand. Its
+  back-test (forecast_mae) gives each origin only the day-off notes for the 14 days after it,
+  since notes are written shortly before.
 
 The script refuses to write if `ANALYSIS_SPREADSHEET_ID` equals `SOURCE_SPREADSHEET_ID`, and the
 service account is only a Viewer on the source sheet, so the bookings can't be changed.

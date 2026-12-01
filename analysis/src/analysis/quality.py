@@ -108,7 +108,8 @@ def checks(frames: Frames) -> pd.DataFrame:
     items = {
         "booking rows": len(a),
         "特別事項 rows (excluded)": int(a["is_special"].sum()),
-        "customer rows without a linked customer (excluded)": int(customer_rows["customer_id"].isna().sum()),
+        # Still counted as bookings by the forecast and the workload (Frames.bookings)
+        "customer rows without a linked customer (left out of the customer models)": int(customer_rows["customer_id"].isna().sum()),
         "rows naming the customer in 備注 (顧客: …), left unlinked": int((a["notes_customer"].notna() & a["customer_id"].isna()).sum()),
         "No show rows": int((a["status"] == STATUS_NO_SHOW).sum()),
         "upcoming 預約 rows (after OBSERVATION_END)": len(frames.upcoming),

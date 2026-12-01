@@ -363,6 +363,10 @@ class Frames:
     no_shows: pd.DataFrame
     # 預約 after observation_end: not history, but the customer hasn't churned
     upcoming: pd.DataFrame
+    # Every customer booking that happened, linked or not: not 特別事項, a 顧客姓名, not No show, on or
+    # before observation_end (as the app's isCustomerBooking counts them). The forecast and the
+    # workload count bookings, not customers, so a deleted customer's bookings still count there
+    bookings: pd.DataFrame
 
 
 # Values of Frames.appointments["role"], checked in this order
@@ -381,7 +385,7 @@ def build_frames(
     observation_end: date | pd.Timestamp | None = None,
     today: date | None = None,
 ) -> Frames:
-    """Link bookings to customers and split them into visits / No show / upcoming.
+    """Link bookings to customers and split them into visits / No show / upcoming (and `bookings`).
 
     `appointments` and `customers` come from clean_appointments / clean_customers.
     `today` (default: the studio's date) only matters when `observation_end` is None.
@@ -420,4 +424,6 @@ def build_frames(
         visits=part(ROLE_VISIT),
         no_shows=part(ROLE_NO_SHOW),
         upcoming=part(ROLE_UPCOMING),
+        bookings=linked[~linked["is_special"] & (linked["customer_raw"] != "") & ~linked["is_no_show"]
+                        & (linked["date"] <= end)].reset_index(drop=True),
     )

@@ -146,7 +146,7 @@ def next_service_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
 
 def workload_rows(frames: Frames) -> list[dict]:
     end = frames.observation_end
-    load = CP.daily_load(frames.visits, end=end)
+    load = CP.daily_load(frames.bookings, end=end)
     start = (end.to_period("M") - 11).start_time  # this month and the 11 before it
     load = load[load.index >= start]
     open_days = load[load["open"]]
@@ -177,8 +177,12 @@ def model_check_rows(days: pd.DataFrame, end: pd.Timestamp, landmarks: pd.DataFr
 def new_return_trend_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
     """New customers' 60-day return rate per half-year (last 3 years), and a test of the first against the last."""
     f = first_visits(days)
+    # Whole half-years: from the first 1 Jan / 1 Jul on or after end − 3 years, not a sliver labelled as one
+    floor = end - pd.DateOffset(years=3)
+    start = min(d for d in pd.to_datetime([f"{floor.year}-01-01", f"{floor.year}-07-01", f"{floor.year + 1}-01-01"])
+                if d >= floor)
     f = f[~f["left_truncated"] & (f["first_visit"] + pd.Timedelta(days=60) <= end)
-          & (f["first_visit"] > end - pd.DateOffset(years=3))].copy()
+          & (f["first_visit"] >= start)].copy()
     f["back"] = (f["second_visit"] - f["first_visit"]).dt.days.le(60)
     half = np.where(f["first_visit"].dt.month <= 6, "上半年", "下半年")
     f["period"] = f["first_visit"].dt.year.astype(str) + " " + half
@@ -265,7 +269,7 @@ def forecast_rows(frames: Frames) -> list[dict]:
     from analysis import forecast as F
 
     end = frames.observation_end
-    weekly = F.weekly_series(frames.visits, F.BOOKINGS_START, end)
+    weekly = F.weekly_series(frames.bookings, F.BOOKINGS_START, end)
     y = weekly["bookings"].astype(float)
     exog = F.exog_frame(frames.appointments, weekly.index)
     origins = list(y.index[-(8 + 2 * FORECAST_ORIGINS):-8:2])
@@ -336,13 +340,15 @@ def findings(rows: pd.DataFrame) -> list[dict]:
 
     factors = get("first_visit_factor")
     model = get("first_visit_model")
-    significant = factors[(factors["low"] > 1) | (factors["high"] < 1)] if len(factors) else factors
+    llr_p = model.loc["LLR p", "value"] if "LLR p" in model.index else np.nan
+    # Only when the model as a whole beats chance: of 12 factors at 95%, one often misses 1 by luck alone
+    significant = factors[(factors["low"] > 1) | (factors["high"] < 1)] if llr_p < 0.05 else factors.iloc[:0]
     for label, r in significant.iterrows():
         more = r["value"] > 1
         # An odds ratio, not a ratio of chances (6.8 on a 40% base is about 2× the chance), so 勝算
         out.append(("新客", f"{label}的新客較{'常' if more else '少'}回頭"
                             f"（回頭勝算約 {r['value']:.1f} 倍{'，人數少，僅供參考' if r['high'] / max(r['low'], 1e-9) > 5 else ''}）。"))
-    if "LLR p" in model.index and model.loc["LLR p", "value"] >= 0.05:
+    if llr_p >= 0.05:
         out.append(("新客", "其他第一次來店的記錄（時段、收費、訂金等）都看不出誰會回頭；記錄「來源」可助找出原因。"))
     sources = get("new_return_source")
     if len(sources) >= 2:

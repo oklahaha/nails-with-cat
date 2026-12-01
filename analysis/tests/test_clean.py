@@ -191,6 +191,8 @@ def test_build_frames_assigns_roles_and_upcoming_flag(customer_rows):
         "x1": ROLE_UNLINKED, "u1": ROLE_UPCOMING, "v3": ROLE_VISIT, "u2": ROLE_UPCOMING,
     }
     assert set(frames.visits["appointment_id"]) == {"v1", "v2", "v3"}
+    # Every booking that happened, linked or not, for the forecast and the workload
+    assert set(frames.bookings["appointment_id"]) == {"v1", "v2", "x1", "v3"}
     assert frames.no_shows["appointment_id"].tolist() == ["n1"]
     upcoming = dict(zip(frames.customers["key"], frames.customers["has_upcoming_booking"]))
     assert upcoming["1f5570d6"] and not upcoming["549"]
