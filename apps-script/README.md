@@ -43,7 +43,7 @@ The app opens on a sign-in screen and only lets in the accounts in the script's 
 4. **Web client** (required on every platform for backend identity verification): Create client → **Web application**, with **Authorized JavaScript origins** `http://localhost:8080` (plus any hosted origin) and the same values under **Authorized redirect URIs**. Put the client ID in `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`. Never put its client secret in the app.
 5. Set the IDs in `.env.local` locally and as EAS environment variables for builds, then make a new development build (the Google SDKs, the iOS URL scheme and `expo-secure-store` are native changes).
 
-The allowlist is checked in the app, so it stops anyone who installs the app. The backend independently verifies Google identity and its server-managed allowlist (see the required security migration below).
+The app keeps no allowlist of its own: the script verifies each sign-in with Google and checks its `ALLOWED_EMAILS` property (see the required security migration below).
 
 ## Customer analytics (optional)
 
@@ -154,8 +154,7 @@ Push entries now bind to the registering session. Legacy unbound entries are
 ignored, and current entries stop receiving changes when their session expires,
 is signed out, the email is removed from `ALLOWED_EMAILS`, or the generation changes.
 Existing devices re-register after their next successful login. Removing an email
-on the server is the authoritative revocation step; merely changing the UI list
-cannot revoke a credential on the server. Session keys (`SESSION:*`) and
+from `ALLOWED_EMAILS` revokes that account. Session keys (`SESSION:*`) and
 `PUSH_TOKENS` are server-managed; never copy their values into the app or logs.
 
 Signing out requests server-session deletion. Offline sign-out cannot guarantee remote

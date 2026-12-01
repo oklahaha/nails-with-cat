@@ -348,7 +348,10 @@ function createSession_(idToken) {
     response = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' +
       encodeURIComponent(idToken), { muteHttpExceptions: true });
   } catch (err) { throw new Error('Authentication service unavailable'); }
-  if (response.getResponseCode() !== 200) throw new Error('Unauthorized');
+  const code = response.getResponseCode();
+  // Google's own trouble isn't a refusal, which would sign the phone out of Google
+  if (code === 429 || code >= 500) throw new Error('Authentication service unavailable');
+  if (code !== 200) throw new Error('Unauthorized');
   const claims = JSON.parse(response.getContentText());
   const email = String(claims.email || '').trim().toLowerCase();
   if (['accounts.google.com', 'https://accounts.google.com'].indexOf(claims.iss) === -1 ||
@@ -457,6 +460,8 @@ function readCustomerAppointmentRows_(ss, matches) {
   if (customerCol === -1) throw new Error('Column not found: ' + COL.customerName);
   if (lastRow < 2) return [];
 
+  // Display strings, though slower than getValues: an AppSheet key Sheets read as a number
+  // (12345e67) only matches 顧客ID, which is read as display text, in this form
   const cells = sheet.getRange(2, customerCol + 1, lastRow - 1, 1).getDisplayValues();
   let first = -1;
   let last = -1;
@@ -1710,8 +1715,15 @@ function removeAppointmentPhoto_(id, kind, path) {
   } finally {
     lock.releaseLock();
   }
-  // Only the file of a row this call deleted: a repeat (row already gone) touches nothing
-  if (file && removed) file.setTrashed(true);
+  // Only the file of a row this call deleted: a repeat (row already gone) touches nothing.
+  // The row is gone, so a Drive error mustn't report the removal as failed.
+  if (file && removed) {
+    try {
+      file.setTrashed(true);
+    } catch (e) {
+      console.error(e);
+    }
+  }
   return {};
 }
 
@@ -2096,7 +2108,7 @@ function replaceCustomerRefs_(ss, from, to) {
   const cells = [];
   sheet
     .getRange(2, col + 1, lastRow - 1, 1)
-    .getDisplayValues()
+    .getDisplayValues() // as in readCustomerAppointmentRows_: `from` may be such a 顧客ID
     .forEach(function (row, i) {
       if (String(row[0]).trim() === from) cells.push(sheet.getRange(i + 2, col + 1).getA1Notation());
     });
