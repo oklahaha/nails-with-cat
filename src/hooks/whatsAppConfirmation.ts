@@ -1,12 +1,10 @@
 /**
  * After a booking is added or edited, ask whether to send the customer a WhatsApp
- * confirmation, without waiting for Apps Script (saves run in the background,
- * and a failure is reported on its own). An edit that left the customer as the
- * form opened is the exception: the sheet may have another customer on that
- * booking by now (customerNameBefore), so it's asked about once the sheet has
- * answered, with that customer's name and phone. The form closes on saving, so
- * the question is shown by WhatsAppConfirmationDialog in the root layout, one
- * booking at a time.
+ * confirmation, but only once the sheet has the save (held until then), with the
+ * customer's name and phone as the sheet answered: the other phone may have
+ * changed that booking's customer (customerNameBefore). The form waits for the
+ * answer (useAppointmentForm) and closes, so the question is shown by
+ * WhatsAppConfirmationDialog in the root layout, one booking at a time.
  */
 import { useSyncExternalStore } from 'react';
 

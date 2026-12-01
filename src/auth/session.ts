@@ -5,6 +5,7 @@
  * properties): it checks the account at sign-in and on every call.
  */
 import { useSyncExternalStore } from 'react';
+import { Platform, TurboModuleRegistry } from 'react-native';
 
 import { readSession, removeSession, writeSession } from './sessionStorage';
 
@@ -24,7 +25,16 @@ function loadSession(): Session | null {
   }
 }
 
-let current: Session | null = loadSession();
+/**
+ * Expo Go: a dev bundle without Google's native module, so no real sign-in.
+ * It runs on mock data (isUsingMockApi), whatever the dev bundle's .env.local
+ * URL, signed in as a placeholder account. Release builds are never __DEV__.
+ */
+export const DEMO_SIGN_IN =
+  __DEV__ && Platform.OS !== 'web' && !TurboModuleRegistry.get('RNGoogleSignin');
+export const DEMO_SESSION: Session = { email: 'demo@example.com' };
+
+let current: Session | null = loadSession() ?? (DEMO_SIGN_IN ? DEMO_SESSION : null);
 const listeners = new Set<() => void>();
 const signOutListeners = new Set<() => void>();
 

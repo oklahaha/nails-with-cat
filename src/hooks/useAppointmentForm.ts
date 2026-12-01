@@ -33,7 +33,7 @@ import {
   type LashStyle,
   type NailExtra,
 } from '@/constants/services';
-import { addPhotos, saveAppointment, wasRemovedHere } from '@/hooks/appointmentWrites';
+import { addPhotos, saveAppointment, wasRemovedHere, whenSaved } from '@/hooks/appointmentWrites';
 import { useAddPhotos, useDraftPhotos } from '@/hooks/useAddPhotos';
 import { hapticSuccess, hapticWarning } from '@/utils/haptics';
 import {
@@ -44,9 +44,10 @@ import {
   usePendingPhotos,
 } from '@/hooks/useAppointments';
 import { useCustomers } from '@/hooks/useCustomers';
-import { holdWhatsAppConfirmation, offerWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
+import { holdWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
 import { NO_SHOW, type Appointment, type ServiceType, type UpdateAppointmentInput } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
+import { canSendConfirmation } from '@/utils/whatsapp';
 import { addDays, formatShortDate, isTime, minutesToTime, timeToMinutes } from '@/utils/dates';
 import { photosOf } from '@/utils/appointmentPhotos';
 import { previousKeptDeposit } from '@/utils/keptDeposit';
@@ -65,6 +66,11 @@ const SPECIAL: ServiceType = '特別事項';
 const BLANK_TEXT: FormText = { customerName: '', notes: '', price: '' };
 /** Customer suggestions shown under the name field. */
 const MAX_SUGGESTIONS = 5;
+/**
+ * How long a form waits for the sheet before closing anyway; the WhatsApp
+ * question then comes whenever the sheet answers.
+ */
+const SAVE_WAIT_MS = 20_000;
 
 /** The bookings a time can clash with: not the one being edited, nor a No show, whose time is free. */
 function canClashWith(editingId: string | undefined) {
@@ -119,6 +125,17 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const [errors, setErrors] = useState<FormErrors>({});
   // Counts failed saves, so the screens can shake the error messages
   const [failedSaves, setFailedSaves] = useState(0);
+  /** While the form waits for the sheet before offering WhatsApp. */
+  const [saving, setSaving] = useState(false);
+  // Set at once, as `saving` only changes on the next render: a double tap mustn't save twice
+  const savingNow = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // 參考作品 picked for a new booking; existing bookings add them in their details
   // 參考作品: a new booking holds drafts, sent after the create; an edit
@@ -465,6 +482,7 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
    * background) and pass the booking as it will be saved to `onSaved`.
    */
   const submit = (readText: () => FormText, onSaved: (saved: Appointment) => void) => {
+    if (savingNow.current) return;
     // Photos still being shrunk would land in a closed form, never uploaded
     if (!editing && referencePhotos.adding) {
       showAlert('相片處理中', '請等相片加入後再儲存。');
@@ -483,22 +501,31 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
     const save = () => {
       // The text as it is now: it may have changed while a confirmation was up
       const text = readText();
-      if (failed(text)) return;
+      if (failed(text) || savingNow.current) return;
+      // Every path closes the form but a failed wait, which resets it below
+      savingNow.current = true;
       const saved = saveAppointment(toInput(text, chosen), editing);
-      if (!editing && usesNailExtras(chosen)) {
-        const drafts = referenceDrafts.take();
-        addPhotos(saved, 'reference', drafts, drafts.map(quoteNumber));
-      }
+      const drafts = !editing && usesNailExtras(chosen) ? referenceDrafts.take() : [];
+      if (drafts.length > 0) addPhotos(saved, 'reference', drafts, drafts.map(quoteNumber));
       hapticSuccess();
-      // Once the form has closed, ask about a WhatsApp confirmation (edits too).
-      // One that left the customer as it opened waits for the sheet's answer,
-      // which may name another customer by now (customerNameBefore)
-      if (editing && text.customerName.trim() === openedCustomerName?.trim()) {
-        holdWhatsAppConfirmation(saved);
-      } else {
-        offerWhatsAppConfirmation(saved);
+      // The WhatsApp question comes once the sheet has the save (edits too)
+      holdWhatsAppConfirmation(saved);
+      if (!canSendConfirmation(saved)) {
+        onSaved(saved);
+        return;
       }
-      onSaved(saved);
+      // Something to ask afterwards: wait for the sheet here, under 儲存中…
+      setSaving(true);
+      const slow = new Promise<'slow'>((resolve) => setTimeout(() => resolve('slow'), SAVE_WAIT_MS));
+      void Promise.race([whenSaved(saved), slow]).then((outcome) => {
+        if (!mounted.current) return;
+        savingNow.current = false;
+        setSaving(false);
+        // A failed edit stays open with its changes (the failure is reported);
+        // a failed new booking with photos closes, as their files are dropped
+        if (outcome === 'failed' && drafts.length === 0) return;
+        onSaved(saved);
+      });
     };
 
     // Overlaps are sometimes intended, so they only need confirming
@@ -539,6 +566,7 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   };
 
   return {
+    saving,
     service,
     changeService,
     customerName,

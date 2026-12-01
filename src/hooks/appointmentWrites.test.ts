@@ -90,6 +90,45 @@ beforeEach(() => {
 });
 
 describe('appointment writes', () => {
+  it('tells a waiting form how its save ended, offering WhatsApp only once a create is in', async () => {
+    const { saveAppointment, whenSaved } = load();
+    mockApi.createAppointment
+      .mockImplementationOnce(async (_input, id) => makeAppointment({ id: id as string }))
+      .mockRejectedValueOnce(new Error('欄位不存在'))
+      .mockRejectedValueOnce(new MockAuthError('請重新登入'));
+
+    const ok = saveAppointment(input);
+    const okOutcome = whenSaved(ok);
+    await settle();
+    await expect(okOutcome).resolves.toBe('saved');
+    expect(mockRelease).toHaveBeenCalledWith(ok, expect.objectContaining({ id: ok.id }));
+
+    const refused = saveAppointment(input);
+    const refusedOutcome = whenSaved(refused);
+    await settle();
+    await expect(refusedOutcome).resolves.toBe('failed');
+
+    const held = saveAppointment(input);
+    const heldOutcome = whenSaved(held);
+    await settle();
+    await expect(heldOutcome).resolves.toBe('held');
+  });
+
+  it('tells a waiting form at once when an earlier write holds the outbox', async () => {
+    const { saveAppointment, whenSaved } = load();
+    mockApi.createAppointment.mockRejectedValueOnce(new MockAuthError('請重新登入'));
+    saveAppointment(input);
+    await settle();
+
+    const behind = saveAppointment(input);
+    const outcome = whenSaved(behind);
+    await settle();
+
+    await expect(outcome).resolves.toBe('held');
+    // Kept for the resend after sign-in, not sent now
+    expect(mockApi.createAppointment).toHaveBeenCalledTimes(1);
+  });
+
   it('resends a create that got no answer, without reporting a failure', async () => {
     const { saveAppointment } = load();
     mockApi.createAppointment

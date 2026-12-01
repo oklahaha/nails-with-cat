@@ -157,6 +157,20 @@ function withoutGoneQuotes(input: UpdateAppointmentInput): UpdateAppointmentInpu
   return { ...input, quotesByPath: Object.fromEntries(kept) };
 }
 
+/** How a save ended, for a form waiting on it: in the sheet, failed (undone and reported), or left in the outbox. */
+export type SaveOutcome = 'saved' | 'failed' | 'held';
+const outcomeWaiters = new Map<Appointment, (outcome: SaveOutcome) => void>();
+
+/** Resolves once the save that returned `local` from saveAppointment ends (this session only). */
+export function whenSaved(local: Appointment): Promise<SaveOutcome> {
+  return new Promise((resolve) => outcomeWaiters.set(local, resolve));
+}
+
+function endSave(local: Appointment, outcome: SaveOutcome): void {
+  outcomeWaiters.get(local)?.(outcome);
+  outcomeWaiters.delete(local);
+}
+
 /** Show the save at once, while it's sent. */
 function showSave({ id, local, before }: SavePayload): void {
   if (!before) trackCreate(id);
@@ -165,6 +179,7 @@ function showSave({ id, local, before }: SavePayload): void {
 
 const sendSave = defineWrite<SavePayload>('saveAppointment', {
   restore: showSave,
+  held: ({ local }) => endSave(local, 'held'),
   run: async ({ id, input: queued, local, before, writeId }) => {
     const input = withoutGoneQuotes(queued);
     if (before) {
@@ -183,12 +198,17 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         const settled = { ...base, ...saved, id: realId, phone: saved.phone };
         settleAppointment(id, settled);
         releaseWhatsAppConfirmation(local, settled);
+        endSave(local, 'saved');
       } catch (e) {
-        if (e instanceof HoldError) throw e;
+        if (e instanceof HoldError) {
+          endSave(local, 'held');
+          throw e;
+        }
         // Back to the sheet's last copy (none, if its create failed), once no later save is pending
         undoAppointment(id);
         withdrawWhatsAppConfirmation(local);
         reportFailure('儲存', local, e);
+        endSave(local, 'failed');
       }
       return;
     }
@@ -201,17 +221,25 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         settleCreate(id, null);
         settleAppointment(id, null);
         withdrawWhatsAppConfirmation(local);
+        endSave(local, 'held');
         return;
       }
       settleCreate(id, saved.id);
       // The sheet's phone for the customer, or none, as for edits
-      settleAppointment(id, { ...local, ...saved, phone: saved.phone });
+      const settled = { ...local, ...saved, phone: saved.phone };
+      settleAppointment(id, settled);
+      releaseWhatsAppConfirmation(local, settled);
+      endSave(local, 'saved');
     } catch (e) {
-      if (e instanceof HoldError) throw e;
+      if (e instanceof HoldError) {
+        endSave(local, 'held');
+        throw e;
+      }
       settleCreate(id, null);
       undoAppointment(id);
       withdrawWhatsAppConfirmation(local);
       reportFailure('新增', local, e);
+      endSave(local, 'failed');
     }
   },
 });

@@ -12,7 +12,8 @@ if [ ! -x "$CLOUDFLARED" ]; then
 fi
 
 LOG=$(mktemp)
-"$CLOUDFLARED" tunnel --no-autoupdate --url "http://localhost:$PORT" >"$LOG" 2>&1 &
+# --config /dev/null: a ~/.cloudflared/config.yml's ingress rules (e.g. a catch-all 404) would override --url
+"$CLOUDFLARED" tunnel --config /dev/null --no-autoupdate --url "http://localhost:$PORT" >"$LOG" 2>&1 &
 TUNNEL_PID=$!
 trap 'kill $TUNNEL_PID 2>/dev/null; rm -f "$LOG"' EXIT
 

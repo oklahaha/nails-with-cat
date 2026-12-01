@@ -10,7 +10,7 @@
  * SPREADSHEET_ID property, not by the app.
  */
 
-import { getSession, signOut, type Session } from '@/auth/session';
+import { DEMO_SIGN_IN, getSession, signOut, type Session } from '@/auth/session';
 import { mockCustomerAnalytics } from '@/data/mockCustomerAnalytics';
 import { MOCK_APPOINTMENTS } from '@/data/mockAppointments';
 import type {
@@ -20,7 +20,7 @@ import type {
 } from '@/types/appointment';
 import type { Customer, CustomerInput, CustomerKey } from '@/types/customer';
 import type { CustomerAnalytics } from '@/types/customerAnalytics';
-import type { PhotoKind, PhotoSize } from '@/utils/appointmentPhotos';
+import { applyPhotoOps, type PhotoKind, type PhotoSize } from '@/utils/appointmentPhotos';
 import { minutesToTime, timeToMinutes, todayIsoDate } from '@/utils/dates';
 import { sheetPhone } from '@/utils/phone';
 
@@ -80,8 +80,27 @@ function apiToken(): string {
   return session.token;
 }
 
-/** True while no Apps Script URL is configured, in development only. */
-export const isUsingMockApi = __DEV__ && !APPS_SCRIPT_WEB_APP_URL;
+/**
+ * Development only: no Apps Script URL configured, or Expo Go (DEMO_SIGN_IN),
+ * whose dev bundle still carries .env.local's URL (Metro bundles that file).
+ */
+export const isUsingMockApi = __DEV__ && (!APPS_SCRIPT_WEB_APP_URL || DEMO_SIGN_IN);
+
+/** The mock sheet: writes change it in memory, so they show after a reload, until the app restarts. */
+const mockRows: Appointment[] = [...MOCK_APPOINTMENTS];
+
+/** A customer's phone, as the script joins it from 顧客. */
+const mockPhone = (name: string) => MOCK_APPOINTMENTS.find((apt) => apt.customerName === name)?.phone;
+
+/** Add or remove a photo (and a 參考作品's 報價) on a mock row, as the script's 相片 tab does. */
+function mockPhoto(id: string, kind: PhotoKind, path: string, type: 'add' | 'remove', price?: number | null) {
+  const index = mockRows.findIndex((apt) => apt.id === id);
+  const op = { appointmentId: id, kind, path, type, pending: true, at: 0, price };
+  if (index >= 0) mockRows[index] = applyPhotoOps(mockRows[index], [op]);
+}
+
+const mockEndTime = (time: string, minutes?: number) =>
+  minutes != null ? minutesToTime(timeToMinutes(time) + minutes) : time;
 
 type ApiResponse<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -153,7 +172,7 @@ export async function listAppointments(
   if (isUsingMockApi) {
     // Simulate a short network delay so loading UI can be tested
     await delay(300);
-    return MOCK_APPOINTMENTS.filter(
+    return mockRows.filter(
       (apt) =>
         (!options.from || apt.date >= options.from) &&
         (!options.to || apt.date <= options.to)
@@ -179,7 +198,7 @@ export async function listAppointments(
 export async function listCustomerAppointments(key: CustomerKey): Promise<Appointment[]> {
   if (isUsingMockApi) {
     await delay(300);
-    return MOCK_APPOINTMENTS.filter((apt) => apt.customerName === key.name);
+    return mockRows.filter((apt) => apt.customerName === key.name);
   }
 
   const params = new URLSearchParams({
@@ -198,7 +217,7 @@ export async function listCustomerAppointments(key: CustomerKey): Promise<Appoin
 export async function listFinishedPhotoAppointments(): Promise<Appointment[]> {
   if (isUsingMockApi) {
     await delay(300);
-    return MOCK_APPOINTMENTS.filter((apt) => (apt.finishedPhotos?.length ?? 0) > 0);
+    return mockRows.filter((apt) => (apt.finishedPhotos?.length ?? 0) > 0);
   }
 
   const params = new URLSearchParams({
@@ -222,7 +241,9 @@ export async function createAppointment(
   if (isUsingMockApi) {
     await delay(300);
 
-    // Mock "created" record — not persisted; list still reads MOCK_APPOINTMENTS
+    // A resend finds the row it already made, as the script does
+    const existing = mockRows.find((apt) => apt.id === id);
+    if (existing) return existing;
     const created: Appointment = {
       id: id ?? `APT-MOCK-${Date.now()}`,
       customerName: input.customerName.trim(),
@@ -240,7 +261,10 @@ export async function createAppointment(
       extension: input.extension,
       lashStyle: input.lashStyle,
       status: input.service === '特別事項' ? '' : '預約',
+      phone: mockPhone(input.customerName.trim()),
+      endTime: mockEndTime(input.time.trim(), input.durationMinutes),
     };
+    mockRows.push(created);
 
     console.log('[appointmentsApi] mock createAppointment:', created);
     return created;
@@ -279,7 +303,6 @@ export async function updateAppointment(
   if (isUsingMockApi) {
     await delay(300);
 
-    // Mock "updated" record — not persisted; list still reads MOCK_APPOINTMENTS
     const updated: Appointment = {
       id,
       customerName: input.customerName.trim(),
@@ -298,12 +321,11 @@ export async function updateAppointment(
       lashStyle: input.lashStyle,
       status: input.status ?? '預約',
       // A whole row, phone too, as the script answers a No show / 保留訂金 mark (taken whole)
-      phone: MOCK_APPOINTMENTS.find((apt) => apt.customerName === input.customerName.trim())?.phone,
-      endTime:
-        input.durationMinutes != null
-          ? minutesToTime(timeToMinutes(input.time.trim()) + input.durationMinutes)
-          : input.time.trim(),
+      phone: mockPhone(input.customerName.trim()),
+      endTime: mockEndTime(input.time.trim(), input.durationMinutes),
     };
+    const index = mockRows.findIndex((apt) => apt.id === id);
+    if (index >= 0) mockRows[index] = { ...mockRows[index], ...updated };
 
     console.log('[appointmentsApi] mock updateAppointment:', updated);
     return updated;
@@ -334,7 +356,8 @@ export async function updateAppointment(
 export async function deleteAppointment(id: string): Promise<void> {
   if (isUsingMockApi) {
     await delay(300);
-    // Not persisted; list still reads MOCK_APPOINTMENTS
+    const index = mockRows.findIndex((apt) => apt.id === id);
+    if (index >= 0) mockRows.splice(index, 1);
     console.log('[appointmentsApi] mock deleteAppointment:', id);
     return;
   }
@@ -369,6 +392,7 @@ export async function addAppointmentPhoto(
 ): Promise<boolean> {
   if (isUsingMockApi) {
     await delay(300);
+    mockPhoto(id, kind, path, 'add', price);
     return true;
   }
 
@@ -399,6 +423,7 @@ export async function removeAppointmentPhoto(
 ): Promise<void> {
   if (isUsingMockApi) {
     await delay(300);
+    mockPhoto(id, kind, path, 'remove');
     return;
   }
 

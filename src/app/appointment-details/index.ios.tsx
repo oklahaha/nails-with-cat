@@ -103,11 +103,8 @@ export default function AppointmentDetailsScreen() {
         // The live copy, so the form doesn't start from (and save back) stale 報價 or photos
         editing={live ?? appointment}
         onClose={() => setEditing(false)}
-        onSaved={(saved) => {
-          // `saved` always carries `phone` (maybe undefined), so the previous customer's can't stay
-          setAppointment({ ...appointment, ...saved });
-          setEditing(false);
-        }}
+        // Saving closes the whole sheet, as a new booking's form does
+        onSaved={close}
       >
         <Section>
           <DeleteConfirmButton

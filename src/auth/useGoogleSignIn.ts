@@ -9,7 +9,14 @@ import { Platform, TurboModuleRegistry } from 'react-native';
 
 import { showAlert } from '@/utils/alert';
 
-import { authenticate, notAllowedMessage, signIn, SignInRefusedError } from './session';
+import {
+  authenticate,
+  DEMO_SESSION,
+  DEMO_SIGN_IN,
+  notAllowedMessage,
+  signIn,
+  SignInRefusedError,
+} from './session';
 
 const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
@@ -26,9 +33,9 @@ const Google: typeof GoogleSignInType | null = TurboModuleRegistry.get('RNGoogle
  * form is also the URL scheme in app.config.ts); Android finds its client by
  * package name and signing key, and only needs one registered.
  */
-// Expo Go has no Google native module, so dev bundles there skip sign-in
-// with a placeholder account, for mock data only (never for a live API)
-const SKIP_SIGN_IN = __DEV__ && !Google && !process.env.EXPO_PUBLIC_APPS_SCRIPT_URL;
+// Expo Go has no Google native module: on mock data it opens signed in, and
+// after 登出 the button signs the placeholder account in again
+const SKIP_SIGN_IN = DEMO_SIGN_IN;
 
 export const GOOGLE_SIGN_IN_CONFIGURED =
   SKIP_SIGN_IN || Boolean(Google && WEB_CLIENT_ID && (Platform.OS !== 'ios' || IOS_CLIENT_ID));
@@ -41,7 +48,7 @@ export function useGoogleSignIn() {
 
   const start = async () => {
     if (SKIP_SIGN_IN) {
-      signIn({ email: 'demo@example.com' });
+      signIn(DEMO_SESSION);
       return;
     }
     if (!Google || busy) return;

@@ -15,6 +15,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Keyboard,
   KeyboardAvoidingView,
@@ -116,6 +117,7 @@ export default function AddAppointmentScreen() {
     failedSaves,
     clearError,
     submit,
+    saving,
   } = useAppointmentForm({
     editing,
     // Date and time start blank: they're picked from the calendar and slot list
@@ -213,6 +215,8 @@ export default function AddAppointmentScreen() {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 56 : 0}
     >
       <ScrollView
+        // Locked under 儲存中…: a photo opened now would be what the save's close goes back from
+        style={saving && styles.locked}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -559,10 +563,19 @@ export default function AddAppointmentScreen() {
           </Text>
           <Pressable
             onPress={handleSubmit}
+            disabled={saving}
             style={({ pressed }) => [styles.submitBtn, pressed && pressedStyle]}
             accessibilityRole="button"
+            accessibilityState={{ busy: saving, disabled: saving }}
           >
-            <Text style={styles.submitText}>{editing ? '儲存變更' : '儲存預約'}</Text>
+            {saving ? (
+              <View style={styles.savingRow}>
+                <ActivityIndicator color={colors.onAccent} />
+                <Text style={styles.submitText}>儲存中…</Text>
+              </View>
+            ) : (
+              <Text style={styles.submitText}>{editing ? '儲存變更' : '儲存預約'}</Text>
+            )}
           </Pressable>
         </View>
       ) : null}
@@ -859,6 +872,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: 'center',
   },
+  locked: { pointerEvents: 'none' },
+  savingRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   submitText: {
     color: colors.onAccent,
     fontSize: 16,

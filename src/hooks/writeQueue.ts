@@ -35,6 +35,8 @@ type WriteHandler<P> = {
   run: (payload: P) => Promise<void>;
   /** Show the write as pending again after a restart, before it's resent. */
   restore: (payload: P) => void;
+  /** Not sent now: an earlier write holds the outbox. It stays there for the resend. */
+  held?: (payload: P) => void;
 };
 
 const handlers = new Map<string, WriteHandler<never>>();
@@ -93,7 +95,11 @@ function schedule(record: WriteRecord): void {
   const handler = handlers.get(record.kind) as WriteHandler<unknown> | undefined;
   queue = queue.then(async () => {
     // Not in the outbox any more: an earlier schedule of it already sent it
-    if (held || !outbox.includes(record)) return;
+    if (!outbox.includes(record)) return;
+    if (held) {
+      handler?.held?.(record.payload);
+      return;
+    }
     try {
       await handler?.run(record.payload);
     } catch (e) {
