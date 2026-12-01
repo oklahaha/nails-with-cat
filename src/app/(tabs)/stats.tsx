@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { signOut, useSession } from '@/auth/session';
 import { Icon } from '@/components/Icon';
 import { WhatsAppIcon } from '@/components/WhatsAppIcon';
 import { StateView } from '@/components/StateView';
@@ -32,16 +33,20 @@ import { addMonths, todayIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
 import {
   customerStats,
   daysBetween,
+  formatDay,
   formatMoney,
   formatMoneyShort,
+  formatMonth,
   lapsedCustomers,
   monthStats,
+  percentChange,
   recentMonths,
   serviceBreakdown,
   topCustomers,
   weekdayCounts,
   type CustomerStats,
 } from '@/utils/stats';
+import { showAlert } from '@/utils/alert';
 import { openWhatsApp } from '@/utils/whatsapp';
 
 const MONTH_COUNT = 12;
@@ -59,6 +64,7 @@ export default function StatsScreen() {
   });
   // Loaded so tapping a customer can open their details
   const { customers } = useCustomers();
+  const email = useSession()?.email;
   const { scrollHandlers } = useHideTabBarOnScroll();
   const tabBarInset = useTabBarInset();
   const [picked, setSelected] = useState(months[months.length - 1]);
@@ -86,6 +92,7 @@ export default function StatsScreen() {
     [perCustomer, today]
   );
   const [showAllLapsed, setShowAllLapsed] = useState(false);
+  const [showAllDueSoon, setShowAllDueSoon] = useState(false);
   const { analytics, reload: reloadAnalytics } = useCustomerAnalytics();
   // Null when the nightly results are missing or stale: 久未回來 shows instead
   const insights = useMemo(() => {
@@ -169,7 +176,7 @@ export default function StatsScreen() {
         <Tile
           label="收入"
           value={formatMoney(current.revenue)}
-          change={change(current.revenue, previous?.revenue)}
+          change={percentChange(current.revenue, previous?.revenue)}
           note={
             isThisMonth && current.upcomingRevenue > 0
               ? `另有 ${formatMoney(current.upcomingRevenue)} 已預約`
@@ -179,7 +186,7 @@ export default function StatsScreen() {
         <Tile
           label="預約"
           value={`${current.bookings}`}
-          change={change(current.bookings, previous?.bookings)}
+          change={percentChange(current.bookings, previous?.bookings)}
         />
         <Tile label="顧客人數" value={`${current.customers}`} />
         <Tile
@@ -277,17 +284,30 @@ export default function StatsScreen() {
 
           <Section title="快將回來" caption="預計 3 星期內回來、未有預約，可以先問候">
             {insights.dueSoon.length > 0 ? (
-              insights.dueSoon.slice(0, LIST_LIMIT).map((c, i) => (
-                <CustomerRow
-                  key={c.customerId || c.name}
-                  customer={c}
-                  detail={`上次 ${formatDay(c.lastVisit)} · 共 ${c.visits} 次`}
-                  value={formatDay(c.expectedNextVisit ?? '')}
-                  divider={i > 0}
-                  onPress={() => openCustomer(c.name, c.customerId)}
-                  showWhatsApp
-                />
-              ))
+              <>
+                {(showAllDueSoon ? insights.dueSoon : insights.dueSoon.slice(0, LIST_LIMIT)).map(
+                  (c, i) => (
+                    <CustomerRow
+                      key={c.customerId || c.name}
+                      customer={c}
+                      detail={`上次 ${formatDay(c.lastVisit)} · 共 ${c.visits} 次`}
+                      value={formatDay(c.expectedNextVisit ?? '')}
+                      divider={i > 0}
+                      onPress={() => openCustomer(c.name, c.customerId)}
+                      showWhatsApp
+                    />
+                  )
+                )}
+                {!showAllDueSoon && insights.dueSoon.length > LIST_LIMIT ? (
+                  <Pressable
+                    onPress={() => setShowAllDueSoon(true)}
+                    style={({ pressed }) => [styles.more, pressed && pressedStyle]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.link}>顯示全部 {insights.dueSoon.length} 位</Text>
+                  </Pressable>
+                ) : null}
+              </>
             ) : (
               <Text style={styles.empty}>暫時未有</Text>
             )}
@@ -348,6 +368,19 @@ export default function StatsScreen() {
           )}
         </Section>
       )}
+
+      <Pressable
+        onPress={() =>
+          showAlert('登出？', `${email ?? ''} 登出後，要再登入才可以用 App。`, [
+            { text: '取消', style: 'cancel' },
+            { text: '登出', style: 'destructive', onPress: signOut },
+          ])
+        }
+        style={({ pressed }) => [styles.more, pressed && pressedStyle]}
+        accessibilityRole="button"
+      >
+        <Text style={styles.signOut}>登出</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -359,23 +392,6 @@ function forecastSummary(week: ForecastWeek): string {
   const range = `約 ${Math.round(week.bookingsLow)}–${Math.round(week.bookingsHigh)} 個`;
   const off = week.daysOff > 0 ? `，已知休息 ${week.daysOff} 日` : '';
   return `${formatDay(week.weekStart)} 那週預計 ${Math.round(week.bookings)} 個預約（${range}），收入約 ${formatMoney(week.revenue)}${off}`;
-}
-
-/** Percent change from the previous month; null when there's nothing to compare. */
-function change(value: number, previous: number | undefined): number | null {
-  if (previous === undefined || previous === 0) return null;
-  return Math.round(((value - previous) / previous) * 100);
-}
-
-/** YYYY-MM → 2026年10月 */
-function formatMonth(month: string): string {
-  return `${month.slice(0, 4)}年${Number(month.slice(5))}月`;
-}
-
-/** YYYY-MM-DD → 9月3日 */
-function formatDay(iso: string): string {
-  const [, m, d] = iso.split('-').map(Number);
-  return m && d ? `${m}月${d}日` : iso;
 }
 
 function NavButton({
@@ -643,6 +659,11 @@ const styles = StyleSheet.create({
   },
   link: {
     color: colors.accent,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  signOut: {
+    color: colors.danger,
     fontSize: 15,
     fontWeight: '600',
   },

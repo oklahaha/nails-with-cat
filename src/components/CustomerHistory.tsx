@@ -5,6 +5,7 @@ import { serviceColor } from '@/constants/services';
 import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { NO_SHOW, type Appointment } from '@/types/appointment';
 import { openAppointmentDetails } from '@/utils/appointmentActions';
+import { splitHistory } from '@/utils/customerHistory';
 import { formatShortDate, todayIsoDate } from '@/utils/dates';
 
 /** Past visits shown before 顯示全部; long-time customers have years of rows. */
@@ -26,16 +27,8 @@ type Props = {
 export function CustomerHistory({ appointments, loading, error, onRetry }: Props) {
   const [showAll, setShowAll] = useState(false);
 
-  const today = todayIsoDate();
-  // Today's booking counts as upcoming until it's marked 已完成 or No show
-  const isUpcoming = (apt: Appointment) =>
-    apt.date > today || (apt.date === today && apt.status !== '已完成' && apt.status !== NO_SHOW);
-  const upcoming = appointments.filter(isUpcoming).reverse();
-  const past = appointments.filter((apt) => !isUpcoming(apt));
-  // Listed, but a No show isn't a visit
-  const visits = past.filter((apt) => apt.status !== NO_SHOW);
+  const { upcoming, past, visits, keptDeposits } = splitHistory(appointments, todayIsoDate());
   const shownPast = showAll ? past : past.slice(0, PAST_PREVIEW);
-  const keptDeposits = appointments.filter((apt) => apt.keepDeposit);
 
   return (
     <View style={styles.section}>

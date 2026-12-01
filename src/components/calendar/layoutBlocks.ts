@@ -8,9 +8,9 @@ import { timeToMinutes } from '@/utils/dates';
 /** Hour the grid opens at on days other than today, unless a booking starts earlier. */
 const DEFAULT_START_HOUR = 9;
 /** Shortest block drawn, so zero-length rows (e.g. 特別事項) stay tappable. */
-export const MIN_BLOCK_MINUTES = 30;
+const MIN_BLOCK_MINUTES = 30;
 
-export type Block = {
+type Block = {
   appointment: Appointment;
   /** Minutes since midnight */
   start: number;

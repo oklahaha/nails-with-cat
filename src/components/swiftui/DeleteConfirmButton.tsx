@@ -10,10 +10,12 @@ type Props = {
   label: string;
   title: string;
   message: string;
+  /** The destructive choice in the dialog. */
+  confirmLabel?: string;
   onConfirm: () => void;
 };
 
-export function DeleteConfirmButton({ label, title, message, onConfirm }: Props) {
+export function DeleteConfirmButton({ label, title, message, confirmLabel = '刪除', onConfirm }: Props) {
   const [presented, setPresented] = useState(false);
 
   return (
@@ -32,7 +34,7 @@ export function DeleteConfirmButton({ label, title, message, onConfirm }: Props)
       </ConfirmationDialog.Trigger>
       <ConfirmationDialog.Actions>
         <Button
-          label="刪除"
+          label={confirmLabel}
           role="destructive"
           onPress={() => {
             setPresented(false);

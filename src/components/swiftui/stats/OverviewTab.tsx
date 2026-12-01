@@ -27,6 +27,8 @@ import { WEEKDAY_LABELS } from '@/utils/dates';
 import {
   averageFullMonthRevenue,
   formatMoney,
+  formatMonth,
+  percentChange,
   type BusyHeatmap as HeatmapData,
   type MonthStats,
   type ServiceStats,
@@ -220,16 +222,12 @@ function TrendChart({ title, data }: { title: string; data: { x: string; y: numb
 }
 
 function changeLabel(value: number, previous: number | undefined) {
-  if (previous === undefined || previous === 0) return null;
-  const pct = Math.round(((value - previous) / previous) * 100);
+  const pct = percentChange(value, previous);
+  if (pct === null) return null;
   const color = pct > 0 ? colors.success : pct < 0 ? colors.danger : colors.textSecondary;
   return (
     <Text modifiers={[scaledFont(13), foregroundStyle(color)]}>
       {pct > 0 ? '▲' : pct < 0 ? '▼' : '–'} {Math.abs(pct)}% 對上月
     </Text>
   );
-}
-
-function formatMonth(month: string): string {
-  return `${month.slice(0, 4)}年${Number(month.slice(5))}月`;
 }

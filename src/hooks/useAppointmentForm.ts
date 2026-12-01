@@ -45,7 +45,7 @@ import {
 } from '@/hooks/useAppointments';
 import { useCustomers } from '@/hooks/useCustomers';
 import { holdWhatsAppConfirmation, offerWhatsAppConfirmation } from '@/hooks/whatsAppConfirmation';
-import type { Appointment, ServiceType, UpdateAppointmentInput } from '@/types/appointment';
+import { NO_SHOW, type Appointment, type ServiceType, type UpdateAppointmentInput } from '@/types/appointment';
 import { showAlert } from '@/utils/alert';
 import { addDays, formatShortDate, isTime, minutesToTime, timeToMinutes } from '@/utils/dates';
 import { photosOf } from '@/utils/appointmentPhotos';
@@ -65,6 +65,11 @@ const SPECIAL: ServiceType = '特別事項';
 const BLANK_TEXT: FormText = { customerName: '', notes: '', price: '' };
 /** Customer suggestions shown under the name field. */
 const MAX_SUGGESTIONS = 5;
+
+/** The bookings a time can clash with: not the one being edited, nor a No show, whose time is free. */
+function canClashWith(editingId: string | undefined) {
+  return (apt: Appointment) => apt.id !== editingId && apt.status !== NO_SHOW;
+}
 
 type Options = {
   /** The appointment to edit; leave out to add a new one. */
@@ -192,15 +197,14 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
 
   const { customers } = useCustomers();
   const dayBookings = useAppointments({ from: date, to: date }, { enabled: date !== '' });
-  // The booking being edited shouldn't clash with itself
   const otherBookings = useMemo(
-    () => dayBookings.appointments.filter((apt) => apt.id !== editing?.id),
+    () => dayBookings.appointments.filter(canClashWith(editing?.id)),
     [dayBookings.appointments, editing]
   );
   // The day's other bookings as cached right now, undefined until loaded: read
   // when a save is checked or confirmed, not from the last render
   const dayBookingsNow = () =>
-    cachedAppointments({ from: date, to: date })?.filter((apt) => apt.id !== editing?.id);
+    cachedAppointments({ from: date, to: date })?.filter(canClashWith(editing?.id));
 
   // Only 整甲 and 整甲 + 眼睫毛 take 參考作品 and 報價
   const showReference = usesNailExtras(service);
@@ -223,14 +227,19 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const topUpPrice = topUpReady
     ? topUpPriceFor(topUp, setHistory.appointments, customerName, date, editing?.id)
     : undefined;
-  // Shown under 收費 so it's clear where the price came from
+  // Shown under 收費 so it's clear where the price came from, and that it's the
+  // full price until their last set is known
   const topUpHint = topUpReady
     ? lastSetHint(
         topUp,
         lastSetDate(topUp, setHistory.appointments, customerName, date, editing?.id),
         date
       )
-    : undefined;
+    : topUp && knownCustomer && date
+      ? setHistory.error
+        ? `未能查到上次做${topUp.setLabel}，收費暫按全價`
+        : `查緊上次做${topUp.setLabel}…`
+      : undefined;
   // Follows 報價, else the service, 手/腳 and add-ons, until 收費 is typed by hand
   const rulePrice =
     quoteValue ??
@@ -308,7 +317,8 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
   const suggestions = useMemo(() => {
     const q = customerName.trim().toLowerCase();
     if (!q) return [];
-    if (customers.some((c) => c.name.toLowerCase() === q)) return [];
+    // Only an exact match is the customer (knownCustomer): "amy chan" still offers "Amy Chan"
+    if (customers.some((c) => c.name === customerName.trim())) return [];
     return customers.filter((c) => c.name.toLowerCase().includes(q)).slice(0, MAX_SUGGESTIONS);
   }, [customers, customerName]);
 
@@ -325,6 +335,8 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
     setService(next);
     // A new 整甲 or 整甲 + 眼睫毛 usually includes 拆甲
     if (!editing) setNailExtra('removal', next === '整甲' || next === '整甲 + 眼睫毛');
+    // An edit of a service without 手/腳 has none: 手, as a new booking starts with
+    if (usesHandOrFoot(next) && !handOrFoot) setHandOrFoot('手');
     clearError('service');
   };
 

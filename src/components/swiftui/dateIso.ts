@@ -1,15 +1,9 @@
-/** Convert between YYYY-MM-DD / HH:mm strings and Date for SwiftUI DatePicker. */
+/** Convert between YYYY-MM-DD / HH:mm strings and Date for SwiftUI DatePicker (Date → YYYY-MM-DD is toIsoDate). */
 
 export function isoToDate(iso: string): Date {
   const [y, m, d] = iso.split('-').map(Number);
   if (!y || !m || !d) return new Date();
   return new Date(y, m - 1, d);
-}
-
-export function dateToIso(date: Date): string {
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${m}-${d}`;
 }
 
 export function timeToDate(hhmm: string, base = new Date()): Date {

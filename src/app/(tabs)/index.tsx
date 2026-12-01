@@ -29,7 +29,7 @@ import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { prefetchAppointments, useAppointments } from '@/hooks/useAppointments';
 import { useSwipePaging } from '@/hooks/useSwipePaging';
 import { useTabReselect } from '@/hooks/useTabReselect';
-import { useTabBarInset } from '@/hooks/useTabBarVisibility';
+import { useTabBarInset, useTabBarLayout } from '@/hooks/useTabBarVisibility';
 import { openAppointmentDetails } from '@/utils/appointmentActions';
 import {
   addMonths,
@@ -63,6 +63,13 @@ export default function TimetableScreen() {
   }, [anchor, loading]);
 
   const byDate = useMemo(() => groupByDateSorted(appointments), [appointments]);
+
+  // Each page starts with the tab bar shown, as on iOS: a page left mid-scroll
+  // mustn't leave it hidden, since the new page's scroll isn't the user's
+  const { setHidden: setTabBarHidden } = useTabBarLayout();
+  useEffect(() => {
+    setTabBarHidden(false);
+  }, [anchor, mode, setTabBarHidden]);
 
   const step = useCallback(
     (direction: 1 | -1) => {

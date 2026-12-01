@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { showAlert } from '@/utils/alert';
 
 import { takeGoogleRedirect } from './googleRedirect';
-import { authenticate } from './session';
+import { authenticate, notAllowedMessage, SignInRefusedError } from './session';
 
 const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const STATE_KEY = 'google-sign-in-state';
@@ -38,7 +38,11 @@ export function useGoogleSignIn() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- once, on the way back from Google
     setBusy(true);
     authenticate(idToken)
-      .catch(() => showAlert('登入失敗', '連線出錯，請再試一次'))
+      .catch((e: unknown) =>
+        e instanceof SignInRefusedError
+          ? showAlert('沒有權限', notAllowedMessage(undefined))
+          : showAlert('登入失敗', '連線出錯，請再試一次')
+      )
       .finally(() => setBusy(false));
   }, []);
 
@@ -69,5 +73,5 @@ export function useGoogleSignIn() {
     window.location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${query}`);
   };
 
-  return { ready: true, busy, start };
+  return { busy, start };
 }

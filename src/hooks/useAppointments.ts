@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { onSignOut } from '@/auth/session';
 import {
   listAppointments,
   listCustomerAppointments,
@@ -40,8 +41,8 @@ const MAX_STORED = 24;
  * read back on launch, so even the first screen opens with the last data.
  */
 const cache = new Map<string, Appointment[]>(parseRanges(readStored(STORAGE_KEY)));
-/** When each key was last written, to keep only the newest MAX_STORED. */
-const writtenAt = new Map<string, number>([...cache.keys()].map((key, i) => [key, i]));
+/** When each key was last written, to keep only the newest MAX_STORED (saved newest first). */
+const writtenAt = new Map<string, number>([...cache.keys()].map((key, i) => [key, -i]));
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Bumped on every cache write, so hooks re-render for changes made elsewhere. */
@@ -79,6 +80,11 @@ function setCache(key: string, list: Appointment[]): void {
     writeStored(STORAGE_KEY, serializeRanges(newest));
   }, 1000);
 }
+// Signing out forgets the bookings saved on the device (a shared computer's browser)
+onSignOut(() => {
+  clearTimeout(saveTimer);
+  removeStored(STORAGE_KEY);
+});
 /** Requests in flight per key, so a prefetch and a screen load share one call. */
 const inflight = new Map<string, { request: Promise<Appointment[]>; startedAt: number }>();
 let customerRevision = 0;

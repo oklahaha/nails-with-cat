@@ -49,14 +49,15 @@ const Notifications: typeof NotificationsType | null = requireOptionalNativeModu
     require('expo-notifications')
   : null;
 
-/** Show notifications as banners even while the app is open. */
+/**
+ * Show notifications as banners even while the app is open; not the silent
+ * sync message, which Android passes here too and would show blank.
+ */
 Notifications?.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const show = Boolean(notification.request.content.title);
+    return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+  },
 });
 
 let channelsReady: Promise<unknown> | null = null;

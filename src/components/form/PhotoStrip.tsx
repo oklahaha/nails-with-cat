@@ -28,7 +28,7 @@ import { showAlert } from '@/utils/alert';
 import { openPhotoViewer } from '@/utils/appointmentActions';
 import { PHOTO_KINDS, photosOf, type PhotoKind } from '@/utils/appointmentPhotos';
 
-export const THUMB = 84;
+const THUMB = 84;
 
 type Props = {
   kind: PhotoKind;

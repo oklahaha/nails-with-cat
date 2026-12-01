@@ -35,11 +35,12 @@ import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { AvailabilityPoster, POSTER_HEIGHT, POSTER_WIDTH } from '@/components/AvailabilityPoster';
 import { SwiftModal } from '@/components/swiftui/SwiftModal';
 import { SwiftStateContent } from '@/components/swiftui/SwiftStateView';
-import { dateToIso, isoToDate } from '@/components/swiftui/dateIso';
+import { isoToDate } from '@/components/swiftui/dateIso';
 import { colors } from '@/constants/theme';
 import { useAvailableSlots } from '@/hooks/useAvailableSlots';
 import { showAlert } from '@/utils/alert';
 import { dayMonth, SLOT_SERVICES, type SlotService } from '@/utils/availableSlots';
+import { toIsoDate } from '@/utils/dates';
 
 const PICKER_LOOK = [tint(colors.accent), environment('locale', 'zh_Hant_HK')];
 
@@ -202,7 +203,7 @@ export default function AvailableSlotsScreen() {
                 selection={isoToDate(to)}
                 displayedComponents={['date']}
                 range={{ start: isoToDate(from), end: isoToDate(latestTo) }}
-                onDateChange={(d) => setTo(dateToIso(d))}
+                onDateChange={(d) => setTo(toIsoDate(d))}
                 // Locked while a share checks the sheet, so it can't send another range
                 modifiers={[...PICKER_LOOK, disabled(sharing)]}
               />

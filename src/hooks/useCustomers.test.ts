@@ -124,3 +124,16 @@ describe('settleCustomer', () => {
     expect(pickLiveCustomer([listed], added, added, true)).toBe(listed);
   });
 });
+
+describe('setPendingCustomer', () => {
+  it('keeps another customer with the same name and their own 顧客ID while one is edited', async () => {
+    const amy = { id: 'c20', name: 'Amy', phone: '1' };
+    const otherAmy = { id: 'c21', name: 'Amy', phone: '2' };
+    mockCustomers = [amy, otherAmy];
+    await reloadCustomers();
+    setPendingCustomer(amy, { ...amy, phone: '3' }, amy);
+
+    const amys = getCachedCustomers()?.filter((c) => c.name === 'Amy');
+    expect(amys?.map((c) => c.phone).sort()).toEqual(['2', '3']);
+  });
+});

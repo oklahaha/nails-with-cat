@@ -28,6 +28,7 @@ import {
   type VisitRhythm,
   type WorkloadMonth,
 } from '@/utils/analysisSummary';
+import { chunk } from '@/utils/chunk';
 import { formatPercent } from '@/utils/customerAnalytics';
 
 import { SECONDARY, ShareBar, Stat } from './statsParts';
@@ -36,11 +37,7 @@ import { SECONDARY, ShareBar, Stat } from './statsParts';
 const LINE_POINT_SIZE = 24;
 const LEGEND_PER_LINE = 3;
 
-function chunk<T>(items: T[], size: number): T[][] {
-  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, i * size + size));
-}
-
-export type Insights = {
+type Insights = {
   updatedAt: string | null;
   /** Plain-language sentences from the analysis, whatever it found tonight */
   findings: { topic: string; text: string }[];

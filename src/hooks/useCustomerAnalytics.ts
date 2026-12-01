@@ -1,9 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useSyncExternalStore } from 'react';
 
+import { onSignOut } from '@/auth/session';
 import { listCustomerAnalytics } from '@/services/appointmentsApi';
 import type { CustomerAnalytics } from '@/types/customerAnalytics';
-import { readStored, writeStored } from '@/utils/persistentStorage';
+import { readStored, removeStored, writeStored } from '@/utils/persistentStorage';
 
 const STORAGE_KEY = 'analytics-cache-v1';
 
@@ -11,6 +12,8 @@ const STORAGE_KEY = 'analytics-cache-v1';
 const RELOAD_AFTER_MS = 6 * 60 * 60 * 1000;
 
 let cachedAnalytics: CustomerAnalytics | null = readStoredAnalytics();
+// Signing out forgets the results saved on the device
+onSignOut(() => removeStored(STORAGE_KEY));
 /** When this session last loaded, so the first focus after a launch always does. */
 let loadedAt = 0;
 

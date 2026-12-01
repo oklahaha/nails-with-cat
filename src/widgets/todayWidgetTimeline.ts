@@ -19,6 +19,9 @@ export const TIMELINE_DAYS = 7;
 
 export type TodayWidgetTimelineEntry = { date: Date; props: TodayWidgetProps };
 
+/** Nothing to go on (signed out, or the timeline ran out): the widget asks to open the app. */
+export const OPEN_APP_PROPS: TodayWidgetProps = { dateLabel: '', todayCount: 0, laterToday: [] };
+
 /** In Hong Kong time, so the widget moves on at the right moment wherever the phone is. */
 function startOf(apt: Appointment): Date {
   return studioInstant(apt.date, apt.time);
@@ -40,8 +43,10 @@ function dayLabel(iso: string): string {
 }
 
 /**
- * Entries from `now` through the end of day `TIMELINE_DAYS - 1`.
- * `appointments` should cover `today` onwards; 特別事項 rows are skipped.
+ * Entries from `now` through the end of day `TIMELINE_DAYS - 1`, then one
+ * asking to open the app, so a widget not synced for a week doesn't show its
+ * last day's count forever. `appointments` should cover `today` onwards;
+ * 特別事項 rows are skipped.
  */
 export function buildTodayWidgetTimeline(
   appointments: Appointment[],
@@ -91,5 +96,6 @@ export function buildTodayWidgetTimeline(
       });
     }
   }
+  entries.push({ date: studioInstant(addDays(today, TIMELINE_DAYS)), props: OPEN_APP_PROPS });
   return entries;
 }

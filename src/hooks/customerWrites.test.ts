@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-/** A connection failure, as request() throws it (see isRetryable). */
-class MockConnectionError extends Error {}
-class MockAuthError extends Error {}
+/** Sent once more (see isRetryable), then a failure, as the script's lock timeout is. */
+class MockLockTimeout extends Error {}
+class MockHoldError extends Error {}
+class MockAuthError extends MockHoldError {}
 
 const mockCreate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockUpdate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -12,7 +13,8 @@ jest.mock('@/services/appointmentsApi', () => ({
   createCustomer: (...args: unknown[]) => mockCreate(...args),
   updateCustomer: (...args: unknown[]) => mockUpdate(...args),
   deleteCustomer: jest.fn(),
-  isRetryable: (e: unknown) => e instanceof MockConnectionError,
+  isRetryable: (e: unknown) => e instanceof MockLockTimeout,
+  HoldError: MockHoldError,
   AuthError: MockAuthError,
   ScriptOutdatedError: class extends MockAuthError {},
   AppOutdatedError: class extends MockAuthError {},
@@ -83,7 +85,7 @@ describe('customer writes', () => {
 
   it('resends an edit that got no answer, with the same write id', async () => {
     const { saveCustomer } = load();
-    mockUpdate.mockRejectedValueOnce(new MockConnectionError('連線逾時')).mockResolvedValueOnce(customer);
+    mockUpdate.mockRejectedValueOnce(new MockLockTimeout('Lock timeout')).mockResolvedValueOnce(customer);
 
     saveCustomer({ name: '陳太', phone: '91234567' }, customer);
     await settle();

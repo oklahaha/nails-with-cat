@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { onSignOut } from '@/auth/session';
 import { isUsingMockApi, listCustomers } from '@/services/appointmentsApi';
 import type { Customer, CustomerKey } from '@/types/customer';
-import { readStored, writeStored } from '@/utils/persistentStorage';
+import { readStored, removeStored, writeStored } from '@/utils/persistentStorage';
 import { mayBeStale, useFocusReload } from '@/hooks/useFocusReload';
 import { pendingWrites } from '@/hooks/pendingWrites';
 import { reuseUnchanged } from '@/utils/reuseUnchanged';
@@ -19,6 +20,8 @@ const EMPTY: Customer[] = [];
  * there straight after launch.
  */
 let cachedCustomers: Customer[] | null = readStoredCustomers();
+// Signing out forgets the names and phones saved on the device
+onSignOut(() => removeStored(STORAGE_KEY));
 
 function readStoredCustomers(): Customer[] | null {
   try {
@@ -56,14 +59,15 @@ function sortByName(list: Customer[]): Customer[] {
 
 /**
  * `list` with the customer at `key` replaced by `customer`, or dropped when
- * it's null. Any row with the new id or name is replaced too, so a customer
- * whose 顧客ID just came back isn't listed twice.
+ * it's null. Any row with the new id, or the name without an id, is replaced
+ * too, so a customer whose 顧客ID just came back isn't listed twice; another
+ * customer with the same name and their own 顧客ID stays.
  */
 function withCustomer(list: Customer[], key: CustomerKey, customer: Customer | null): Customer[] {
   const rest = list.filter(
     (c) =>
       !matches(c, key) &&
-      !(customer && ((customer.id && c.id === customer.id) || c.name === customer.name))
+      !(customer && ((customer.id && c.id === customer.id) || (!c.id && c.name === customer.name)))
   );
   if (!customer) return rest.length === list.length ? list : rest;
   return sortByName([...rest, customer]);

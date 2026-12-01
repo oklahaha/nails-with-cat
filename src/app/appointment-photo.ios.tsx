@@ -44,10 +44,13 @@ export default function AppointmentPhotoScreen() {
   useEffect(() => {
     if (paths.length === 0) close();
   }, [paths.length]);
-  // A removed photo's page is gone: show the one now in its place
-  const current = paths.includes(selected) ? selected : paths[0];
+  const found = paths.indexOf(selected);
+  // A removed photo's page is gone: show the one now in its place (the last, if it was last)
+  const [lastIndex, setLastIndex] = useState(Math.max(found, 0));
+  const index = found !== -1 ? found : Math.min(lastIndex, paths.length - 1);
+  if (index !== lastIndex) setLastIndex(index);
+  const current = paths[index];
   if (current === undefined) return null;
-  const index = paths.indexOf(current);
 
   return (
     <SwiftModal onClose={close}>

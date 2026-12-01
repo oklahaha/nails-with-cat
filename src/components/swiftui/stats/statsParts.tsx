@@ -29,12 +29,6 @@ export const ACCENT_FADED = '#674642';
 
 export const SECONDARY = foregroundStyle({ type: 'hierarchical', style: 'secondary' });
 
-/** YYYY-MM-DD → 9月3日 */
-export function formatDay(iso: string): string {
-  const [, m, d] = iso.split('-').map(Number);
-  return m && d ? `${m}月${d}日` : iso;
-}
-
 /**
  * A number with its label, for a row of up to three. Give it `rollOn` to have
  * the number roll to its new value whenever that changes.
@@ -106,7 +100,7 @@ export function CustomerStatRow({
 }
 
 /** A label and a share (0–1) with a capacity bar under it. */
-export function ShareBar({ label, share, detail }: { label: string; share: number; detail?: string }) {
+export function ShareBar({ label, share }: { label: string; share: number }) {
   return (
     <VStack spacing={4} alignment="leading">
       <HStack>
@@ -117,7 +111,6 @@ export function ShareBar({ label, share, detail }: { label: string; share: numbe
         </Text>
       </HStack>
       <Gauge value={share} modifiers={[gaugeStyle('linearCapacity'), tint(colors.accent)]} />
-      {detail ? <Text modifiers={[scaledFont(12), SECONDARY]}>{detail}</Text> : null}
     </VStack>
   );
 }

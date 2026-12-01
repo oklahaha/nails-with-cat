@@ -7,6 +7,7 @@
  * where only that fits); a list for one service uses that service's length and 項目, as
  * customers asking for 整甲 + 眼睫毛 need a 4.5 h gap.
  */
+import { defaultDurationFor, type ServiceType } from '@/constants/services';
 import type { Appointment } from '@/types/appointment';
 import {
   addDays,
@@ -22,15 +23,23 @@ const OPEN = 10 * 60;
 const CLOSE = 22 * 60;
 const BUFFER = 15;
 const STEP = 15;
-const NAIL = 150;
-const LASH = 120;
-/** 整甲's 2.5 h (2 h plus the 拆甲 a new booking starts with) and 眼睫毛's 2 h, as the form books it. */
-const BOTH = NAIL + LASH;
+/** How long the form books a service for 手 (services.ts), so a change there moves the posted times too. */
+const booked = (service: ServiceType, removal: boolean, lashStyle = '嫁接睫毛') =>
+  defaultDurationFor(service, { handOrFoot: '手', removal, lashStyle }) ?? 0;
+/** 整甲 with the 拆甲 a new booking starts with (2.5 h), 眼睫毛 (2 h), and both (4.5 h). */
+const NAIL = booked('整甲', true);
+const LASH = booked('眼睫毛', false);
+const BOTH = booked('整甲 + 眼睫毛', true);
 /** Every length the form books each as, longest first: 整甲 with or without 拆甲, 眼睫毛 as 嫁接睫毛 or 角蛋白 (1 h). */
 const BOOKED_AS: Record<number, number[]> = {
-  [NAIL]: [NAIL, NAIL - 30],
-  [LASH]: [LASH, 60],
-  [BOTH]: [BOTH, BOTH - 30, NAIL + 60, NAIL - 30 + 60],
+  [NAIL]: [NAIL, booked('整甲', false)],
+  [LASH]: [LASH, booked('眼睫毛', false, '角蛋白')],
+  [BOTH]: [
+    BOTH,
+    booked('整甲 + 眼睫毛', false),
+    booked('整甲 + 眼睫毛', true, '角蛋白'),
+    booked('整甲 + 眼睫毛', false, '角蛋白'),
+  ],
 };
 const MAX_ITEMS = 4;
 const BREAK = 60;
@@ -156,7 +165,8 @@ export function daySlots(
   const rows = appointments.filter((a) => a.date === date && a.status !== 'No show');
   const customers = rows.filter(isCustomerBooking);
   const others = rows.filter((a) => !isCustomerBooking(a)).map(spanOf);
-  const booked = customers.map((a) => a.time).sort();
+  // Once each: two customers booked together are one taken time to whoever reads it
+  const booked = [...new Set(customers.map((a) => a.time))].sort();
   const result = (status: DaySlots['status'], slots: Slot[] = []): DaySlots => ({
     date,
     status,

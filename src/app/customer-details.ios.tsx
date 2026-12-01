@@ -52,9 +52,9 @@ import { useCustomerAppointments } from '@/hooks/useAppointments';
 import { useCustomerAnalytics } from '@/hooks/useCustomerAnalytics';
 import { removeCustomer, saveCustomer } from '@/hooks/customerWrites';
 import { findCachedCustomer, useLiveCustomer } from '@/hooks/useCustomers';
-import { NO_SHOW } from '@/types/appointment';
 import type { CustomerInsight } from '@/types/customerAnalytics';
 import { insightFor } from '@/utils/analysisSummary';
+import { splitHistory } from '@/utils/customerHistory';
 import { formatPercent, hasFreshAnalytics, segmentDescription } from '@/utils/customerAnalytics';
 import { formatShortDate, todayIsoDate } from '@/utils/dates';
 import { instagramHandle, openInstagram } from '@/utils/instagram';
@@ -101,27 +101,9 @@ export default function CustomerDetailsScreen() {
   const today = todayIsoDate();
   const insight =
     customer && hasFreshAnalytics(analytics, today) ? insightFor(analytics, customer) : undefined;
-  const historyAppointments = history.appointments;
-  const { upcoming, past } = useMemo(() => {
-    const upcomingList: typeof historyAppointments = [];
-    const pastList: typeof historyAppointments = [];
-    for (const apt of historyAppointments) {
-      const isUpcoming =
-        apt.date > today || (apt.date === today && apt.status !== '已完成' && apt.status !== NO_SHOW);
-      if (isUpcoming) upcomingList.push(apt);
-      else pastList.push(apt);
-    }
-    return {
-      upcoming: [...upcomingList].reverse(),
-      past: pastList,
-    };
-  }, [historyAppointments, today]);
-  // Listed, but a No show isn't a visit
-  const visits = useMemo(() => past.filter((apt) => apt.status !== NO_SHOW), [past]);
-  // Bookings marked 保留訂金, newest first
-  const keptDeposits = useMemo(
-    () => historyAppointments.filter((apt) => apt.keepDeposit),
-    [historyAppointments]
+  const { upcoming, past, visits, keptDeposits } = useMemo(
+    () => splitHistory(history.appointments, today),
+    [history.appointments, today]
   );
 
   if (!customer) {

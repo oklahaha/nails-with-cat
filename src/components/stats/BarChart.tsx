@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, spacing, tint, type } from '@/constants/theme';
 
-export type Bar = { key: string; label: string; value: number };
+type Bar = { key: string; label: string; value: number };
 
 type Props = {
   bars: Bar[];

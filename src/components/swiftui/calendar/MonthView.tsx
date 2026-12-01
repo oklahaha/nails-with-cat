@@ -34,10 +34,11 @@ import {
 } from '@/components/calendar/monthLayout';
 import { serviceColor } from '@/constants/services';
 import { colors, radius, spacing } from '@/constants/theme';
-import { useNow } from '@/hooks/useNow';
+import { useToday } from '@/hooks/useNow';
 import type { Appointment } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
-import { isSameMonth, monthGrid, studioTime, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { chunk } from '@/utils/chunk';
+import { isSameMonth, monthGrid, WEEKDAY_LABELS } from '@/utils/dates';
 
 import { Hairline } from './Hairline';
 
@@ -61,7 +62,8 @@ type Props = {
 export function MonthView({ anchor, byDate, onPressDay, height, loading = false }: Props) {
   const weeks = monthGrid(anchor);
   // Moves the today marker on at midnight while the screen stays open
-  const today = toIsoDate(studioTime(useNow()));
+  // Re-renders only when the date changes, not every minute: the grid is costly to redraw
+  const today = useToday();
 
   const legendRows = chunk(servicesInMonth(weeks, anchor, byDate), LEGEND_PER_ROW);
   const chipsPerWeek = weeks.map((week) =>
@@ -216,12 +218,6 @@ function Legend({ rows, height }: { rows: string[][]; height: number }) {
       ))}
     </VStack>
   );
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += size) rows.push(items.slice(i, i + size));
-  return rows;
 }
 
 /** Distinct services booked in the anchor's month, in first-seen order. */

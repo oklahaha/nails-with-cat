@@ -29,7 +29,7 @@ import {
   addAppointmentPhoto,
   createAppointment,
   deleteAppointment,
-  AuthError,
+  HoldError,
   removeAppointmentPhoto,
   updateAppointment,
 } from '@/services/appointmentsApi';
@@ -57,11 +57,6 @@ const creates = new Map<
   string,
   { realId: Promise<string | null>; settle: (real: string | null) => void }
 >();
-/**
- * The 預約ID Apps Script gave a booking, when it isn't the one sent: scripts
- * deployed before the app chose its own ids make up their own.
- */
-const realIds = new Map<string, string>();
 
 /** Let edits and deletes queued behind a new booking wait for its 預約ID. */
 function trackCreate(id: string): void {
@@ -85,7 +80,7 @@ const CREATE_FAILED = new Error('此預約未能新增');
  */
 async function sheetId(id: string, strict = false): Promise<string> {
   const created = creates.get(id);
-  if (!created) return realIds.get(id) ?? id;
+  if (!created) return id;
   const real = await created.realId;
   if (real != null) return real;
   if (strict) throw CREATE_FAILED;
@@ -189,7 +184,7 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         settleAppointment(id, settled);
         releaseWhatsAppConfirmation(local, settled);
       } catch (e) {
-        if (e instanceof AuthError) throw e;
+        if (e instanceof HoldError) throw e;
         // Back to the sheet's last copy (none, if its create failed), once no later save is pending
         undoAppointment(id);
         withdrawWhatsAppConfirmation(local);
@@ -208,12 +203,11 @@ const sendSave = defineWrite<SavePayload>('saveAppointment', {
         withdrawWhatsAppConfirmation(local);
         return;
       }
-      if (saved.id !== id) realIds.set(id, saved.id);
       settleCreate(id, saved.id);
       // The sheet's phone for the customer, or none, as for edits
       settleAppointment(id, { ...local, ...saved, phone: saved.phone });
     } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof HoldError) throw e;
       settleCreate(id, null);
       undoAppointment(id);
       withdrawWhatsAppConfirmation(local);
@@ -231,10 +225,9 @@ const sendDelete = defineWrite<DeletePayload>('deleteAppointment', {
       const realId = await sheetId(id);
       // Safe to repeat: the script treats deleting a row that's gone as done
       await retryOnce(() => deleteAppointment(realId));
-      settleAppointment(realId, null);
-      if (realId !== id) settleAppointment(id, null);
+      settleAppointment(id, null);
     } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof HoldError) throw e;
       undoAppointment(id);
       reportFailure('刪除', apt, e);
     }
@@ -261,7 +254,7 @@ const sendPhotoAdd = defineWrite<PhotoPayload>('addAppointmentPhoto', {
       markPhotoUploaded(path);
       settlePhoto(path, 'add');
     } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof HoldError) throw e;
       // Off the booking, so a save queued behind it drops its 報價 (withoutGoneQuotes)
       removedHere.add(path);
       undoPhoto(path, 'add');
@@ -281,7 +274,7 @@ const sendPhotoRemove = defineWrite<PhotoPayload>('removeAppointmentPhoto', {
       discardPhoto(path);
       settlePhoto(path, 'remove');
     } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof HoldError) throw e;
       undoPhoto(path, 'remove');
       // Back on the booking, so a form sends its 報價 again
       removedHere.delete(path);
@@ -338,7 +331,7 @@ export function saveAppointment(input: UpdateAppointmentInput, before?: Appointm
   // The booking as cached now (a reload may have changed it since the form
   // opened), so a failed save goes back to it, 報價 included
   if (before) before = findCachedAppointment(before.id) ?? before;
-  const id = before ? (realIds.get(before.id) ?? before.id) : randomId();
+  const id = before?.id ?? randomId();
   // A WhatsApp question still held for an earlier save of it would be outdated
   supersedeWhatsAppConfirmation(id);
   const payload = {
@@ -354,11 +347,12 @@ export function saveAppointment(input: UpdateAppointmentInput, before?: Appointm
 }
 
 /** Delete a booking: it disappears at once, and comes back if the delete fails. */
-export function removeAppointment(apt: Appointment): void {
-  const id = realIds.get(apt.id) ?? apt.id;
-  supersedeWhatsAppConfirmation(id);
-  setPendingAppointment(id, null, apt);
-  sendDelete({ id, apt });
+export function removeAppointment(opened: Appointment): void {
+  // As cached now (a screen's copy may be older), so a failed delete goes back to it
+  const apt = findCachedAppointment(opened.id) ?? opened;
+  supersedeWhatsAppConfirmation(apt.id);
+  setPendingAppointment(apt.id, null, apt);
+  sendDelete({ id: apt.id, apt });
   hapticWarning();
 }
 
@@ -367,7 +361,9 @@ export function removeAppointment(apt: Appointment): void {
  * rewrites every column, and unlike the forms this keeps an older row's
  * Duration as it was.
  */
-function inputAsIs(apt: Appointment): UpdateAppointmentInput {
+function inputAsIs(opened: Appointment): UpdateAppointmentInput {
+  // As cached now: shown until the script answers, so a screen's older copy mustn't be
+  const apt = findCachedAppointment(opened.id) ?? opened;
   return {
     customerName: apt.customerName,
     date: apt.date,

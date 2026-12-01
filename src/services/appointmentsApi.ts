@@ -73,13 +73,15 @@ const MALFORMED = '伺服器回應格式錯誤，請檢查 Apps Script 部署設
 
 const APPS_SCRIPT_WEB_APP_URL = process.env.EXPO_PUBLIC_APPS_SCRIPT_URL ?? '';
 function apiToken(): string {
+  // A release built without the URL: writes wait in the outbox rather than go nowhere
+  if (!APPS_SCRIPT_WEB_APP_URL) throw new AuthError('App 未設定 Apps Script 網址');
   const session = getSession();
   if (!session?.token) throw new AuthError('請重新登入');
   return session.token;
 }
 
-/** True while no Apps Script URL is configured. */
-export const isUsingMockApi = !APPS_SCRIPT_WEB_APP_URL;
+/** True while no Apps Script URL is configured, in development only. */
+export const isUsingMockApi = __DEV__ && !APPS_SCRIPT_WEB_APP_URL;
 
 type ApiResponse<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -598,11 +600,14 @@ export async function deleteCustomer(key: CustomerKey): Promise<void> {
  */
 const REQUEST_TIMEOUT_MS = 60_000;
 
+/** A write that can't go now but can later: the outbox keeps it (see writeQueue). */
+export class HoldError extends Error {}
+
 /** No answer from Apps Script (offline, timed out): the write may or may not have happened. */
-class ConnectionError extends Error {}
+class ConnectionError extends HoldError {}
 
 /** Signed out, or the server refused the session; the outbox keeps the write for after sign-in. */
-export class AuthError extends Error {}
+export class AuthError extends HoldError {}
 
 /**
  * The script is older than this app's write format. An AuthError, so writes

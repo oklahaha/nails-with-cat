@@ -34,7 +34,7 @@ let again = false;
 export function syncUpcoming(): Promise<void> {
   const session = getSession();
   if (!session) {
-    updateTodayWidget([], todayIsoDate());
+    updateTodayWidget(null, todayIsoDate());
     return scheduleLocalNotifications([]);
   }
   if (running) {
@@ -58,7 +58,7 @@ export function syncUpcoming(): Promise<void> {
         await scheduleLocalNotifications(appointments);
       } catch {
         if (getSession() !== session) {
-          updateTodayWidget([], today);
+          updateTodayWidget(null, today);
           await scheduleLocalNotifications([]);
         }
         // Offline or Apps Script failed: keep what's there, retry on the next sync

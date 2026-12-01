@@ -3,7 +3,7 @@
  * and the iOS pager.
  */
 import type { Appointment } from '@/types/appointment';
-import { addDays, addMonths, monthGrid, startOfWeek, weekDates } from '@/utils/dates';
+import { addDays, addMonths, monthGrid, startOfWeek } from '@/utils/dates';
 
 export type ViewMode = 'day' | 'week' | 'month';
 
@@ -20,16 +20,12 @@ export function pageKey(mode: ViewMode, anchor: string): string {
 }
 
 /**
- * Fetch the whole month grid (plus the anchor's week, which can spill into
- * the next month), so switching Day/Week/Month within a month doesn't refetch.
+ * Fetch the whole month grid, so switching Day/Week/Month within a month
+ * doesn't refetch: the anchor's week is always one of its rows.
  */
 export function timetableRange(anchor: string): { from: string; to: string } {
   const grid = monthGrid(anchor);
-  const week = weekDates(anchor);
-  const from = week[0] < grid[0][0] ? week[0] : grid[0][0];
-  const last = grid[grid.length - 1][6];
-  const to = week[6] > last ? week[6] : last;
-  return { from, to };
+  return { from: grid[0][0], to: grid[grid.length - 1][6] };
 }
 
 /**

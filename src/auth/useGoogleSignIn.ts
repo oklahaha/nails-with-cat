@@ -1,7 +1,7 @@
 /**
  * Google sign-in on iOS and Android through @react-native-google-signin
- * (Google's own native SDKs), limited to ALLOWED_EMAILS. Web uses
- * useGoogleSignIn.web.ts.
+ * (Google's own native SDKs), limited to the accounts on the script's list
+ * (see session.ts). Web uses useGoogleSignIn.web.ts.
  */
 import type * as GoogleSignInType from '@react-native-google-signin/google-signin';
 import { useState } from 'react';
@@ -9,8 +9,7 @@ import { Platform, TurboModuleRegistry } from 'react-native';
 
 import { showAlert } from '@/utils/alert';
 
-import { ALLOWED_EMAILS, isAllowedEmail, notAllowedMessage } from './allowedEmails';
-import { authenticate, signIn } from './session';
+import { authenticate, notAllowedMessage, signIn, SignInRefusedError } from './session';
 
 const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
@@ -28,7 +27,7 @@ const Google: typeof GoogleSignInType | null = TurboModuleRegistry.get('RNGoogle
  * package name and signing key, and only needs one registered.
  */
 // Expo Go has no Google native module, so dev bundles there skip sign-in
-// and use the first allowed account only for mock data (never for a live API)
+// with a placeholder account, for mock data only (never for a live API)
 const SKIP_SIGN_IN = __DEV__ && !Google && !process.env.EXPO_PUBLIC_APPS_SCRIPT_URL;
 
 export const GOOGLE_SIGN_IN_CONFIGURED =
@@ -42,7 +41,7 @@ export function useGoogleSignIn() {
 
   const start = async () => {
     if (SKIP_SIGN_IN) {
-      signIn({ email: ALLOWED_EMAILS[0] });
+      signIn({ email: 'demo@example.com' });
       return;
     }
     if (!Google || busy) return;
@@ -58,14 +57,13 @@ export function useGoogleSignIn() {
       if (!isSuccessResponse(response)) return;
 
       const { email } = response.data.user;
-      if (!isAllowedEmail(email)) {
-        await GoogleSignin.signOut();
-        showAlert('沒有權限', notAllowedMessage(email));
-        return;
-      }
       // The root layout's guard then shows the timetable
       if (!response.data.idToken) throw new Error('Missing Google ID token');
-      await authenticate(response.data.idToken);
+      await authenticate(response.data.idToken).catch(async (e: unknown) => {
+        if (!(e instanceof SignInRefusedError)) throw e;
+        await GoogleSignin.signOut();
+        showAlert('沒有權限', notAllowedMessage(email));
+      });
     } catch (error) {
       if (isErrorWithCode(error)) {
         if (error.code === statusCodes.SIGN_IN_CANCELLED || error.code === statusCodes.IN_PROGRESS) return;
@@ -80,5 +78,5 @@ export function useGoogleSignIn() {
     }
   };
 
-  return { ready: GOOGLE_SIGN_IN_CONFIGURED, busy, start };
+  return { busy, start };
 }

@@ -219,6 +219,23 @@ export function formatMoney(amount: number): string {
     .replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
 }
 
+/** Percent change from `previous`, rounded; null when there's nothing to compare. */
+export function percentChange(value: number, previous: number | undefined): number | null {
+  if (previous === undefined || previous === 0) return null;
+  return Math.round(((value - previous) / previous) * 100);
+}
+
+/** YYYY-MM → 2026年10月 */
+export function formatMonth(month: string): string {
+  return `${month.slice(0, 4)}年${Number(month.slice(5))}月`;
+}
+
+/** YYYY-MM-DD → 9月3日 */
+export function formatDay(iso: string): string {
+  const [, m, d] = iso.split('-').map(Number);
+  return m && d ? `${m}月${d}日` : iso;
+}
+
 /** Short form for chart labels, e.g. $10.6k */
 export function formatMoneyShort(amount: number): string {
   if (Math.abs(amount) < 1000) return formatMoney(amount);

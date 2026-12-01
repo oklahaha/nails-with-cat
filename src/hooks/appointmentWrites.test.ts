@@ -15,16 +15,19 @@ const mockSetPending = jest.fn();
 const mockFindCached = jest.fn<(...args: unknown[]) => unknown>();
 const mockRemovePhoto = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
-/** A connection failure, as request() throws it (see isRetryable). */
-class MockConnectionError extends Error {}
+/** Sent once more (see isRetryable), then a failure, as the script's lock timeout is. */
+class MockLockTimeout extends Error {}
+/** A write the outbox keeps for later (see writeQueue). */
+class MockHoldError extends Error {}
 /** The session is gone, as apiToken() / parseResponse throw it. */
-class MockAuthError extends Error {}
+class MockAuthError extends MockHoldError {}
 
 jest.mock('@/services/appointmentsApi', () => ({
   ...mockApi,
   addAppointmentPhoto: jest.fn(),
   removeAppointmentPhoto: (...args: unknown[]) => mockRemovePhoto(...args),
-  isRetryable: (e: unknown) => e instanceof MockConnectionError,
+  isRetryable: (e: unknown) => e instanceof MockLockTimeout,
+  HoldError: MockHoldError,
   AuthError: MockAuthError,
   ScriptOutdatedError: class extends MockAuthError {},
   AppOutdatedError: class extends MockAuthError {},
@@ -90,7 +93,7 @@ describe('appointment writes', () => {
   it('resends a create that got no answer, without reporting a failure', async () => {
     const { saveAppointment } = load();
     mockApi.createAppointment
-      .mockRejectedValueOnce(new MockConnectionError('連線逾時'))
+      .mockRejectedValueOnce(new MockLockTimeout('Lock timeout'))
       .mockImplementationOnce(async (_input, id) => makeAppointment({ id: id as string }));
 
     const saved = saveAppointment(input);
@@ -127,7 +130,7 @@ describe('appointment writes', () => {
 
   it('still deletes and edits a booking whose create failed, since the row may exist', async () => {
     const { saveAppointment, removeAppointment, saveAppointmentStatus } = load();
-    mockApi.createAppointment.mockRejectedValue(new MockConnectionError('連線逾時'));
+    mockApi.createAppointment.mockRejectedValue(new MockLockTimeout('Lock timeout'));
     mockApi.updateAppointment.mockImplementation(async (id) => makeAppointment({ id: id as string }));
 
     const saved = saveAppointment(input);
@@ -161,7 +164,7 @@ describe('appointment writes', () => {
     const { saveAppointment } = load();
     const before = makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA' });
     mockApi.updateAppointment
-      .mockRejectedValueOnce(new MockConnectionError('連線逾時'))
+      .mockRejectedValueOnce(new MockLockTimeout('Lock timeout'))
       .mockImplementationOnce(async () => before);
 
     saveAppointment(input, before);
@@ -230,7 +233,7 @@ describe('appointment writes', () => {
 
   it('resends a photo removal that got no answer', async () => {
     const { removePhoto } = load();
-    mockRemovePhoto.mockRejectedValueOnce(new MockConnectionError('連線逾時')).mockResolvedValueOnce({});
+    mockRemovePhoto.mockRejectedValueOnce(new MockLockTimeout('Lock timeout')).mockResolvedValueOnce({});
 
     removePhoto(makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA' }), 'reference', 'p1');
     await settle();
@@ -242,7 +245,7 @@ describe('appointment writes', () => {
   it('resends a delete that got no answer', async () => {
     const { removeAppointment } = load();
     mockApi.deleteAppointment
-      .mockRejectedValueOnce(new MockConnectionError('連線逾時'))
+      .mockRejectedValueOnce(new MockLockTimeout('Lock timeout'))
       .mockResolvedValueOnce(undefined);
 
     removeAppointment(makeAppointment({ id: 'AAAAAAAAAAAAAAAAAAAAAA' }));

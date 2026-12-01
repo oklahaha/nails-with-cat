@@ -6,7 +6,7 @@ import { NO_SHOW, type Appointment } from '@/types/appointment';
 import { hasCustomerActions, showAppointmentActions } from '@/utils/appointmentActions';
 import { appointmentTitle } from '@/utils/appointmentTitle';
 
-export type TimeGridBlockProps = {
+type TimeGridBlockProps = {
   appointment: Appointment;
   /** Position in the day column: top / height in points, left / width in %. */
   frame: { top: number; height: number; left: `${number}%`; width: `${number}%` };

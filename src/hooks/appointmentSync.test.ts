@@ -7,8 +7,10 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { makeAppointment } from '@/test/appointment';
 import type { Appointment, UpdateAppointmentInput } from '@/types/appointment';
 
-class MockConnectionError extends Error {}
-class MockAuthError extends Error {}
+/** Sent once more (see isRetryable), then a failure, as the script's lock timeout is. */
+class MockLockTimeout extends Error {}
+class MockHoldError extends Error {}
+class MockAuthError extends MockHoldError {}
 
 type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void; reject: (e: unknown) => void };
 function deferred<T>(): Deferred<T> {
@@ -36,7 +38,8 @@ jest.mock('@/services/appointmentsApi', () => ({
   deleteAppointment: jest.fn(),
   addAppointmentPhoto: (...args: unknown[]) => mockAddPhoto(...args),
   removeAppointmentPhoto: jest.fn(),
-  isRetryable: (e: unknown) => e instanceof MockConnectionError,
+  isRetryable: (e: unknown) => e instanceof MockLockTimeout,
+  HoldError: MockHoldError,
   AuthError: MockAuthError,
   ScriptOutdatedError: class extends MockAuthError {},
   AppOutdatedError: class extends MockAuthError {},
@@ -151,15 +154,15 @@ describe('appointment writes and the cache', () => {
     const create1 = deferred<unknown>();
     const create2 = deferred<unknown>();
     mockCreate.mockReturnValueOnce(create1.promise).mockReturnValueOnce(create2.promise);
-    mockUpdate.mockRejectedValue(new MockConnectionError('連線逾時'));
+    mockUpdate.mockRejectedValue(new MockLockTimeout('Lock timeout'));
 
     const created = writes.saveAppointment(edit(makeAppointment(), { price: 218 }));
     // Edited while the create is still trying
     const shown = cache.findCachedAppointment(created.id)!;
     writes.saveAppointment(edit(shown, { price: 300 }), shown);
-    create1.reject(new MockConnectionError('連線逾時'));
+    create1.reject(new MockLockTimeout('Lock timeout'));
     await flush();
-    create2.reject(new MockConnectionError('連線逾時'));
+    create2.reject(new MockLockTimeout('Lock timeout'));
     await flush();
 
     expect(mockAlert).toHaveBeenCalledTimes(2);
@@ -171,7 +174,7 @@ describe('appointment writes and the cache', () => {
     const booking = makeAppointment({ id: ID, referencePhotos: ['p0'] });
     mockList.mockResolvedValue([booking]);
     await cache.loadAppointments(NOV);
-    mockAddPhoto.mockRejectedValue(new MockConnectionError('連線逾時'));
+    mockAddPhoto.mockRejectedValue(new MockLockTimeout('Lock timeout'));
     mockUpdate.mockResolvedValue(booking);
 
     writes.addPhotos(booking, 'reference', ['p1']);

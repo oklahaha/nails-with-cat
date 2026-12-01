@@ -20,7 +20,7 @@ import {
 } from '@/hooks/useCustomers';
 import { defineWrite, retryOnce } from '@/hooks/writeQueue';
 import {
-  AuthError,
+  HoldError,
   createCustomer,
   deleteCustomer,
   updateCustomer,
@@ -82,7 +82,7 @@ const sendSave = defineWrite<SavePayload>('saveCustomer', {
         // can be someone else's
         if (saved.id) void refreshCustomerAppointments(keyOf(saved));
       } catch (e) {
-        if (e instanceof AuthError) throw e;
+        if (e instanceof HoldError) throw e;
         // Back to the sheet's last copy, once no later save is still being sent
         undoCustomer(key, keyOf(local));
         reportFailure('儲存', before.name, e);
@@ -94,7 +94,7 @@ const sendSave = defineWrite<SavePayload>('saveCustomer', {
       // Null: added, then deleted on the other phone before this resend; gone, not failed
       settleCustomer(key, await retryOnce(() => createCustomer(input, createId)), local);
     } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof HoldError) throw e;
       undoCustomer(key);
       reportFailure('新增顧客', local.name, e);
     }
@@ -111,7 +111,7 @@ const sendDelete = defineWrite<{ customer: Customer }>('deleteCustomer', {
       appointmentsCustomerChanged();
       settleCustomer(key, null);
     } catch (e) {
-      if (e instanceof AuthError) throw e;
+      if (e instanceof HoldError) throw e;
       undoCustomer(key);
       reportFailure('刪除', customer.name, e);
     }

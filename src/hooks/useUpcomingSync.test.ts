@@ -25,7 +25,7 @@ describe('background authorization', () => {
     mockSession = null;
     await syncUpcoming();
     expect(mockLoad).not.toHaveBeenCalled();
-    expect(mockWidget).toHaveBeenCalledWith([], expect.any(String));
+    expect(mockWidget).toHaveBeenCalledWith(null, expect.any(String));
     expect(mockSchedule).toHaveBeenCalledWith([]);
   });
 

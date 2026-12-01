@@ -71,6 +71,8 @@ export default function GalleryScreen() {
       style={styles.flex}
       data={rows}
       keyExtractor={(row) => row.key}
+      // Each mounted tile downloads its photo: keep a couple of screens, not the default ten
+      windowSize={5}
       contentContainerStyle={{ paddingBottom: tabBarInset + spacing.md }}
       keyboardShouldPersistTaps="handled"
       {...scrollHandlers}

@@ -54,7 +54,10 @@ export default function GalleryPhotoScreen() {
   }, [items.length]);
 
   const found = items.findIndex((item) => item.path === selected);
-  const index = Math.max(found, 0);
+  // A removed photo's page is gone: show the one now in its place, not the newest
+  const [lastIndex, setLastIndex] = useState(Math.max(found, 0));
+  const index = found !== -1 ? found : Math.min(lastIndex, items.length - 1);
+  if (index !== lastIndex) setLastIndex(index);
   const [center, setCenter] = useState(index);
   // During render, so the old window is never drawn around a far-off photo
   if (Math.abs(index - center) > RADIUS - 2) setCenter(index);

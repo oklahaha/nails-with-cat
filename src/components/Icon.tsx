@@ -11,8 +11,6 @@ const ICONS = {
   chevronLeft: { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' },
   chevronRight: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
-  chat: { ios: 'message.fill', android: 'chat', web: 'chat' },
-  clock: { ios: 'clock', android: 'schedule', web: 'schedule' },
   person: { ios: 'person', android: 'person', web: 'person' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },

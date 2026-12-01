@@ -13,14 +13,21 @@ import { requireOptionalNativeModule } from 'expo';
 import type { Appointment } from '@/types/appointment';
 
 import type TodayWidgetType from './TodayWidget';
-import { buildTodayWidgetTimeline } from './todayWidgetTimeline';
+import { buildTodayWidgetTimeline, OPEN_APP_PROPS } from './todayWidgetTimeline';
 
 const TodayWidget: typeof TodayWidgetType | null = requireOptionalNativeModule('ExpoWidgets')
   ? // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('./TodayWidget').default
   : null;
 
-/** `appointments` should cover `today` through a week past the timeline. */
-export function updateTodayWidget(appointments: Appointment[], today: string): void {
-  TodayWidget?.updateTimeline(buildTodayWidgetTimeline(appointments, today));
+/**
+ * `appointments` should cover `today` through a week past the timeline; null
+ * when signed out, which isn't "no bookings": the widget asks to open the app.
+ */
+export function updateTodayWidget(appointments: Appointment[] | null, today: string): void {
+  TodayWidget?.updateTimeline(
+    appointments
+      ? buildTodayWidgetTimeline(appointments, today)
+      : [{ date: new Date(), props: OPEN_APP_PROPS }]
+  );
 }

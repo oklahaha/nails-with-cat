@@ -25,7 +25,7 @@ export default function SignInScreen() {
 }
 
 function SignIn() {
-  const { ready, busy, start } = useGoogleSignIn();
+  const { busy, start } = useGoogleSignIn();
 
   return (
     <SafeAreaView style={styles.container}>
@@ -36,10 +36,10 @@ function SignIn() {
       </View>
       <Pressable
         onPress={start}
-        disabled={!ready || busy}
+        disabled={busy}
         style={({ pressed }) => [
           styles.button,
-          (!ready || busy) && styles.buttonDisabled,
+          busy && styles.buttonDisabled,
           pressed && pressedStyle,
         ]}
         accessibilityRole="button"

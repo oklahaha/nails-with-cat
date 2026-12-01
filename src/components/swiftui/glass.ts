@@ -6,7 +6,7 @@
 import { buttonStyle } from '@expo/ui/swift-ui/modifiers';
 import { Platform } from 'react-native';
 
-export const LIQUID_GLASS =
+const LIQUID_GLASS =
   Platform.OS === 'ios' && Number.parseInt(String(Platform.Version), 10) >= 26;
 
 export const glassButton = () => buttonStyle(LIQUID_GLASS ? 'glass' : 'bordered');

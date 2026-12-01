@@ -72,13 +72,13 @@ import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { SHAKE_STEP_MS, useShake } from '@/hooks/useShake';
 import { STATUS_OPTIONS, type Appointment, type ServiceType } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
-import { formatDuration, isDayPick, minutesToTime, todayIsoDate } from '@/utils/dates';
+import { formatDuration, isDayPick, minutesToTime, studioTime, todayIsoDate, toIsoDate } from '@/utils/dates';
 import { formatPhone } from '@/utils/phone';
 import { quoteLabel } from '@/utils/quotes';
 
 import { openPhotoViewer } from '@/utils/appointmentActions';
 
-import { dateToIso, dateToTime, isoToDate, timeToDate } from './dateIso';
+import { dateToTime, isoToDate, timeToDate } from './dateIso';
 import { PhotoSection, THUMB } from './PhotoSection';
 import { SwiftModal } from './SwiftModal';
 
@@ -424,7 +424,7 @@ export function AppointmentForm({ editing, defaults, onClose, onSaved, children 
                         selection={isoToDate(date)}
                         displayedComponents={['date']}
                         onDateChange={(d) => {
-                          const picked = dateToIso(d);
+                          const picked = toIsoDate(d);
                           setDate(picked);
                           clearError('date');
                           // The month/year wheel changes the date too; only a tapped day moves on
@@ -720,9 +720,9 @@ function PlaceholderRow({ label, text }: { label: string; text: string }) {
   );
 }
 
-/** The next half hour from now, kept within opening hours (09:00–20:30). */
+/** The next half hour from now in Hong Kong, as the default date is, kept within 09:00–20:30. */
 function defaultStartTime(): string {
-  const now = new Date();
+  const now = studioTime(new Date());
   const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
   return minutesToTime(Math.min(Math.max(next, 9 * 60), 20 * 60 + 30));
 }

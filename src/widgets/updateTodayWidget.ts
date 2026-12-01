@@ -4,4 +4,4 @@
  */
 import type { Appointment } from '@/types/appointment';
 
-export function updateTodayWidget(_appointments: Appointment[], _today: string): void {}
+export function updateTodayWidget(_appointments: Appointment[] | null, _today: string): void {}

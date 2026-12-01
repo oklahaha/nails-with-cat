@@ -8,16 +8,29 @@ jest.mock('@/utils/persistentStorage', () => ({
 }));
 
 // Defined outside the factory so every launch() sees the same class
-class MockAuthError extends Error {}
+class MockHoldError extends Error {}
+class MockAuthError extends MockHoldError {}
+class MockConnectionError extends MockHoldError {}
 class MockScriptOutdatedError extends MockAuthError {}
 class MockAppOutdatedError extends MockAuthError {}
 jest.mock('@/services/appointmentsApi', () => ({
+  HoldError: MockHoldError,
   AuthError: MockAuthError,
   ScriptOutdatedError: MockScriptOutdatedError,
   AppOutdatedError: MockAppOutdatedError,
 }));
 const mockAlert = jest.fn();
 jest.mock('@/utils/alert', () => ({ showAlert: (...args: unknown[]) => mockAlert(...args) }));
+// The latest launch's listener for the app returning to the foreground
+let mockAppStateListener: (state: string) => void = () => {};
+jest.mock('react-native', () => ({
+  AppState: {
+    addEventListener: (_: string, listener: (state: string) => void) => {
+      mockAppStateListener = listener;
+      return { remove: () => {} };
+    },
+  },
+}));
 
 type WriteQueue = typeof import('./writeQueue');
 
@@ -143,6 +156,37 @@ describe('write outbox', () => {
 
     signedIn = true;
     resumeWrites();
+    await settle();
+    expect(sent).toEqual(['a', 'b']);
+    expect(outbox()).toEqual([]);
+  });
+
+  it('keeps writes that got no answer, telling once, and sends them with the next write or on returning to the app', async () => {
+    const { defineWrite } = launch();
+    let online = false;
+    const sent: string[] = [];
+    const send = defineWrite<string>('save', {
+      run: async (p) => {
+        if (!online) throw new MockConnectionError('連線逾時');
+        sent.push(p);
+      },
+      restore: () => {},
+    });
+
+    send('a');
+    await settle();
+    expect(outbox()).toHaveLength(1);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+
+    // Still offline: a is tried again first and held again, without another alert
+    send('b');
+    await settle();
+    expect(sent).toEqual([]);
+    expect(outbox()).toHaveLength(2);
+    expect(mockAlert).toHaveBeenCalledTimes(1);
+
+    online = true;
+    mockAppStateListener('active');
     await settle();
     expect(sent).toEqual(['a', 'b']);
     expect(outbox()).toEqual([]);

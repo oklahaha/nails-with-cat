@@ -12,7 +12,11 @@ const OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
 export function readSession(): string | null {
   try {
-    return SecureStore.getItem(KEY, OPTIONS);
+    const value = SecureStore.getItem(KEY, OPTIONS);
+    // Moves an item saved as WHEN_UNLOCKED (signed in before 25 Nov) to OPTIONS:
+    // only writing sets the class, and a locked launch can't read the old one
+    if (value) writeSession(value);
+    return value;
   } catch {
     // e.g. the Keychain is locked or the native module is missing: sign in again
     return null;

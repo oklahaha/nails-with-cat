@@ -2,10 +2,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { serviceColor } from '@/constants/services';
 import { colors, radius, spacing } from '@/constants/theme';
-import { useNow } from '@/hooks/useNow';
+import { useToday } from '@/hooks/useNow';
 import type { Appointment } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
-import { isSameMonth, monthGrid, studioTime, toIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { isSameMonth, monthGrid, WEEKDAY_LABELS } from '@/utils/dates';
 
 /** Name chips shown per day before collapsing the rest into "+N". */
 const MAX_BARS = 3;
@@ -26,7 +26,8 @@ type Props = {
 export function MonthView({ anchor, byDate, onPressDay }: Props) {
   const weeks = monthGrid(anchor);
   // Moves the today marker on at midnight while the screen stays open
-  const today = toIsoDate(studioTime(useNow()));
+  // Re-renders only when the date changes, not every minute: the grid is costly to redraw
+  const today = useToday();
   const services = servicesInMonth(weeks, anchor, byDate);
 
   return (

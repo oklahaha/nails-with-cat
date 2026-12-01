@@ -16,6 +16,20 @@ describe('daySlots', () => {
     expect(times(day)).toEqual(['10:00', '12:45', '16:15']);
   });
 
+  it('lists a booked time once when two customers start together', () => {
+    const date = '2026-11-23';
+    const at = (time: string, endTime: string, service: string) =>
+      makeAppointment({ date, time, endTime, service });
+    // The evening off leaves one open time, so the cell has room for two booked ones
+    const day = daySlots(date, [
+      at('10:00', '12:30', '整甲'),
+      at('10:00', '12:00', '眼睫毛'),
+      at('17:00', '22:00', '特別事項'),
+    ]);
+    expect(times(day)).toEqual(['13:30']);
+    expect(day.booked).toEqual(['10:00']);
+  });
+
   it('closes on Wednesdays', () => {
     expect(daySlots('2026-11-25', []).status).toBe('closed');
   });

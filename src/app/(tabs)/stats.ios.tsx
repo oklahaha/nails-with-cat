@@ -15,6 +15,8 @@ import {
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 
+import { signOut, useSession } from '@/auth/session';
+import { DeleteConfirmButton } from '@/components/swiftui/DeleteConfirmButton';
 import { SwiftHost } from '@/components/swiftui/SwiftHost';
 import { useHideTabBarOnScrollModifiers } from '@/components/swiftui/hideTabBarOnScroll';
 import { StatsSkeleton } from '@/components/swiftui/SwiftSkeleton';
@@ -72,6 +74,7 @@ export default function StatsScreen() {
     from: addMonths(today, 1 - MONTH_COUNT),
   });
   const { customers } = useCustomers();
+  const email = useSession()?.email;
   const { analytics, reload: reloadAnalytics } = useCustomerAnalytics();
   const [picked, setSelected] = useState(months[months.length - 1]);
   const selected = months.includes(picked) ? picked : months[months.length - 1];
@@ -222,6 +225,15 @@ export default function StatsScreen() {
             />
           ) : null}
           {tab === 'insights' && summary && !loading ? <InsightsTab insights={summary} /> : null}
+          <Section>
+            <DeleteConfirmButton
+              label="登出"
+              title="登出？"
+              message={`${email ?? ''} 登出後，要再登入才可以用 App。`}
+              confirmLabel="登出"
+              onConfirm={signOut}
+            />
+          </Section>
         </Form>
       </NavigationStack>
     </SwiftHost>

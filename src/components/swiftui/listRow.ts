@@ -13,7 +13,7 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 
 /** insetGrouped's row colour in dark mode (secondarySystemGroupedBackground). */
-export const LIST_ROW_COLOR = '#1C1C1E';
+const LIST_ROW_COLOR = '#1C1C1E';
 
 /** On the row's outermost view in the List (the ContextMenu, or an Alert around it). */
 export const ownRowInsets = listRowInsets({ top: 0, bottom: 0, leading: 0, trailing: 0 });

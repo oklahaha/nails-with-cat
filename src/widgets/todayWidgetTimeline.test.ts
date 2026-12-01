@@ -22,8 +22,15 @@ describe('buildTodayWidgetTimeline', () => {
       now
     );
     expect(entries[0].props.next?.time).toBe('14:00');
-    const after = entries[entries.length - 1].props;
+    const after = entries.filter((entry) => entry.props.dateLabel).at(-1)!.props;
     expect('next' in after).toBe(false);
     expect(entries.some((entry) => hasNull(entry.props))).toBe(false);
+  });
+
+  it('ends by asking to open the app, so a widget not synced for a week shows no old count', () => {
+    const entries = buildTodayWidgetTimeline([], '2026-11-02', now);
+    const last = entries[entries.length - 1];
+    expect(last.date).toEqual(new Date('2026-11-09T00:00:00+08:00'));
+    expect(last.props.dateLabel).toBe('');
   });
 });

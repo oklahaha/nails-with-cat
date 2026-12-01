@@ -23,13 +23,13 @@ import {
   type InsightRow,
   type SegmentSummary,
 } from '@/utils/customerAnalytics';
-import { daysBetween, formatMoney, type CustomerStats } from '@/utils/stats';
+import { daysBetween, formatDay, formatMoney, type CustomerStats } from '@/utils/stats';
 
-import { CustomerStatRow, EmptyRow, formatDay, SECONDARY, ShareBar, Stat } from './statsParts';
+import { CustomerStatRow, EmptyRow, SECONDARY, ShareBar, Stat } from './statsParts';
 
 const LIST_LIMIT = 8;
 
-export type CustomerInsights = {
+type CustomerInsights = {
   updatedAt: string | null;
   atRisk: InsightRow[];
   dueSoon: InsightRow[];

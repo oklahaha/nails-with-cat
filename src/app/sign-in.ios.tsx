@@ -5,7 +5,6 @@
 import { Button, Image, ProgressView, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
   controlSize,
-  disabled,
   font,
   foregroundStyle,
   frame,
@@ -35,7 +34,7 @@ export default function SignInScreen() {
 }
 
 function SignIn() {
-  const { ready, busy, start } = useGoogleSignIn();
+  const { busy, start } = useGoogleSignIn();
 
   return (
     <SwiftHost>
@@ -68,7 +67,6 @@ function SignIn() {
               glassProminentButton(),
               controlSize('large'),
               tint(colors.accent),
-              disabled(!ready),
             ]}
           />
         )}

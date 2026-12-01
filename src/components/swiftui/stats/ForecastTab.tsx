@@ -6,9 +6,9 @@ import { scaledFont } from '@/components/swiftui/scaledFont';
 import { colors, tint } from '@/constants/theme';
 import type { ForecastWeek } from '@/types/customerAnalytics';
 import { forecastSegments, nextForecastWeek } from '@/utils/customerAnalytics';
-import { formatMoney } from '@/utils/stats';
+import { formatDay, formatMoney } from '@/utils/stats';
 
-import { formatDay, SECONDARY, Stat } from './statsParts';
+import { SECONDARY, Stat } from './statsParts';
 
 /** How many weeks get a row of their own under the chart. */
 const LISTED_WEEKS = 4;

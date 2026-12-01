@@ -8,10 +8,17 @@ AppState.addEventListener('change', (state) => {
 });
 
 let changedElsewhereAt = 0;
+/** The loads of the screens focused now. */
+const focusedLoads = new Set<() => void>();
 
-/** A push says the other phone changed something: reads already running may predate it. */
+/**
+ * A push says the other phone changed something: reads already running may
+ * predate it, and the screens on view reload, so its adds and deletes show
+ * there too, not only in the ranges the push sync reloads.
+ */
 export function noteRemoteChange(): void {
   changedElsewhereAt = Date.now();
+  for (const load of focusedLoads) load();
 }
 
 /**
@@ -24,9 +31,10 @@ export function mayBeStale(startedAt: number): boolean {
 }
 
 /**
- * Runs `load` when the screen gains focus and when the app returns to the
- * foreground while it's focused: tabs stay mounted, so a screen left open in
- * the background would otherwise keep showing what it had before.
+ * Runs `load` when the screen gains focus, when the app returns to the
+ * foreground while it's focused, and when a push says the other phone changed
+ * something: tabs stay mounted, so a screen left open would otherwise keep
+ * showing what it had before.
  */
 export function useFocusReload(load: () => unknown): void {
   useFocusEffect(
@@ -35,7 +43,12 @@ export function useFocusReload(load: () => unknown): void {
       const sub = AppState.addEventListener('change', (state) => {
         if (state === 'active') void load();
       });
-      return () => sub.remove();
+      const reload = () => void load();
+      focusedLoads.add(reload);
+      return () => {
+        sub.remove();
+        focusedLoads.delete(reload);
+      };
     }, [load])
   );
 }

@@ -7,15 +7,19 @@
  * on the device: each write is stored as data (its kind and payload) before
  * the screen closes, and removed once it has run. If the app is closed
  * first, resumeWrites puts the changes back on screen at the next launch
- * and sends them. Writes are safe to send twice, since a closed app may
- * have sent one without hearing back: a new booking carries its own
- * 預約ID, and Apps Script treats a repeated create or delete as done.
+ * and sends them. A write that got no answer (offline) waits too, and goes
+ * on returning to the app or with the next write. Writes are safe to send
+ * twice, since a closed app may have sent one without hearing back: a new
+ * booking carries its own 預約ID, and Apps Script treats a repeated create
+ * or delete as done.
  */
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 
 import {
   AppOutdatedError,
   AuthError,
+  HoldError,
   isRetryable,
   ScriptOutdatedError,
 } from '@/services/appointmentsApi';
@@ -27,7 +31,7 @@ const STORAGE_KEY = 'write-outbox-v1';
 type WriteRecord = { seq: number; kind: string; payload: unknown };
 
 type WriteHandler<P> = {
-  /** Send the write; should catch its own errors (undo and report them). */
+  /** Send the write; should catch its own errors (undo and report them), but rethrow a HoldError. */
   run: (payload: P) => Promise<void>;
   /** Show the write as pending again after a restart, before it's resent. */
   restore: (payload: P) => void;
@@ -78,32 +82,51 @@ export function useQueuedWrites(kinds: readonly string[]): boolean {
   );
 }
 
-// Set when a write finds the session gone: it and every later write stay in the
-// outbox, in order, until resumeWrites runs again after the next sign-in
-let held = false;
+// Set when a write can't go now: it and every later write stay in the outbox, in
+// order. A lost session waits for resumeWrites after the next sign-in (or launch);
+// no connection is tried again on returning to the app, or with the next write
+let held: 'session' | 'offline' | null = null;
+// So a phone that stays offline is told once, not on every try
+let toldOffline = false;
 
 function schedule(record: WriteRecord): void {
   const handler = handlers.get(record.kind) as WriteHandler<unknown> | undefined;
   queue = queue.then(async () => {
-    if (held) return;
+    // Not in the outbox any more: an earlier schedule of it already sent it
+    if (held || !outbox.includes(record)) return;
     try {
       await handler?.run(record.payload);
     } catch (e) {
-      if (e instanceof AuthError) {
-        held = true;
+      if (e instanceof HoldError) {
+        held = e instanceof AuthError ? 'session' : 'offline';
         if (e instanceof ScriptOutdatedError) {
           showAlert('未能儲存', 'Apps Script 需要更新。修改會保留在手機，更新後重新開啟 App 便會送出。');
         } else if (e instanceof AppOutdatedError) {
           showAlert('未能儲存', 'App 需要更新。修改會保留在手機，請完全關閉再重新開啟 App，更新後便會送出。');
+        } else if (held === 'offline' && !toldOffline) {
+          toldOffline = true;
+          showAlert('未能連線', '修改會保留在手機，有網絡後回到 App 便會送出。');
         }
         return;
       }
       // A handler that throws anyway mustn't stop every later write
     }
+    toldOffline = false;
     outbox = outbox.filter((r) => r !== record);
     saveOutbox();
   });
 }
+
+/** Send again the writes no connection held back. */
+function retryOffline(): void {
+  if (held !== 'offline') return;
+  held = null;
+  for (const record of outbox) schedule(record);
+}
+
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') retryOffline();
+});
 
 /**
  * Register a kind of write; returns the function that queues one. Call at
@@ -115,7 +138,9 @@ export function defineWrite<P>(kind: string, handler: WriteHandler<P>): (payload
     const record = { seq: nextSeq++, kind, payload };
     outbox = [...outbox, record];
     saveOutbox();
-    schedule(record);
+    // Held for want of a connection: try those again, in order, this one last
+    if (held === 'offline') retryOffline();
+    else schedule(record);
   };
 }
 
@@ -124,9 +149,9 @@ let resumed = false;
 /** Restore and resend the writes a closed app left unsent. Called once at launch. */
 export function resumeWrites(): void {
   if (resumed) {
-    // Signed in again (SignedInSync remounts): send what the lost session held back
+    // Signed in again (SignedInSync remounts): send what was held back
     if (held) {
-      held = false;
+      held = null;
       for (const record of outbox) schedule(record);
     }
     return;
