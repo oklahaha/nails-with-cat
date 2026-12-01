@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { onSignOut } from '@/auth/session';
-import { isUsingMockApi, listCustomers } from '@/services/appointmentsApi';
+import { FINISHED_WRITE_TTL_MS, isUsingMockApi, listCustomers } from '@/services/appointmentsApi';
 import type { Customer, CustomerKey } from '@/types/customer';
 import { readStored, removeStored, writeStored } from '@/utils/persistentStorage';
 import { mayBeStale, useFocusReload } from '@/hooks/useFocusReload';
@@ -82,7 +82,6 @@ const localWrites = new Map<
   string,
   { key: CustomerKey; customer: Customer | null; pending: boolean; at: number }
 >();
-const LOCAL_WRITE_TTL_MS = 2 * 60 * 1000;
 
 function keyString(key: CustomerKey): string {
   return key.id ? `id:${key.id}` : `name:${key.name}`;
@@ -91,7 +90,7 @@ function keyString(key: CustomerKey): string {
 function applyLocalWrites(list: Customer[], startedAt: number): Customer[] {
   let next = list;
   for (const [k, write] of localWrites) {
-    if (!write.pending && Date.now() - write.at > LOCAL_WRITE_TTL_MS) {
+    if (!write.pending && Date.now() - write.at > FINISHED_WRITE_TTL_MS) {
       localWrites.delete(k);
     } else if (write.pending || write.at >= startedAt) {
       next = withCustomer(next, write.key, write.customer);

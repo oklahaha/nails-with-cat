@@ -28,6 +28,7 @@ import { OverviewTab } from '@/components/swiftui/stats/OverviewTab';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useCustomerAnalytics } from '@/hooks/useCustomerAnalytics';
 import { useCustomers } from '@/hooks/useCustomers';
+import { useToday } from '@/hooks/useNow';
 import {
   expectedReturns,
   findings,
@@ -49,7 +50,7 @@ import {
   segmentSummary,
   visitDistribution,
 } from '@/utils/customerAnalytics';
-import { addMonths, todayIsoDate } from '@/utils/dates';
+import { addMonths } from '@/utils/dates';
 import {
   busyHeatmap,
   customerStats,
@@ -69,7 +70,7 @@ const TOP_LIMIT = 8;
 type StatsTab = 'overview' | 'customers' | 'forecast' | 'insights';
 
 export default function StatsScreen() {
-  const today = todayIsoDate();
+  const today = useToday();
   const months = useMemo(() => recentMonths(MONTH_COUNT, today), [today]);
   const { appointments, loading, error, reload } = useAppointments({
     from: addMonths(today, 1 - MONTH_COUNT),

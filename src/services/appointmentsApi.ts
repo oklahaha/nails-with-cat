@@ -618,12 +618,20 @@ export async function deleteCustomer(key: CustomerKey): Promise<void> {
 }
 
 /**
- * Longest wait for Apps Script. Android's networking has no timeout of its
- * own, so a request stalled on a bad connection would otherwise hang forever,
- * and with it every write queued behind it. Writes can wait up to 15 s for
- * the script's lock before their own work, hence the margin.
+ * Longest wait for Apps Script, reading the reply included. Android's
+ * networking has no timeout of its own, so a request stalled on a bad
+ * connection would otherwise hang forever, and with it every write queued
+ * behind it. Writes can wait up to 15 s for the script's lock before their
+ * own work, hence the margin.
  */
 const REQUEST_TIMEOUT_MS = 60_000;
+
+/**
+ * How long a finished write still overrides reloads: only a reload that
+ * started before it can bring back the old copy, and each answers within
+ * REQUEST_TIMEOUT_MS.
+ */
+export const FINISHED_WRITE_TTL_MS = 2 * REQUEST_TIMEOUT_MS;
 
 /** A write that can't go now but can later: the outbox keeps it (see writeQueue). */
 export class HoldError extends Error {}
@@ -659,17 +667,18 @@ export function isRetryable(e: unknown): boolean {
   return e instanceof ConnectionError || (e instanceof Error && /lock/i.test(e.message));
 }
 
-/** fetch, giving up after REQUEST_TIMEOUT_MS. */
-const responseSessions = new WeakMap<Response, Session | null>();
+/** A reply read in full, with the session the request was sent with. */
+type Reply = { ok: boolean; status: number; body: string; session: Session | null };
 
-async function request(url: string, init?: RequestInit): Promise<Response> {
+/** fetch and read the reply, giving up after REQUEST_TIMEOUT_MS. */
+async function request(url: string, init?: RequestInit): Promise<Reply> {
   const session = getSession();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
-    responseSessions.set(response, session);
-    return response;
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    // fetch resolves at the headers: a reply cut off after them is no answer either
+    return { ok: res.ok, status: res.status, body: await res.text(), session };
   } catch (e) {
     if (controller.signal.aborted) throw new ConnectionError('連線逾時，請檢查網絡後再試');
     throw new ConnectionError(e instanceof Error ? e.message : '連線失敗');
@@ -679,19 +688,19 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
 }
 
 /** Apps Script always replies 200; real errors come back as { ok: false }. */
-async function parseResponse<T>(res: Response): Promise<T> {
+function parseResponse<T>(res: Reply): T {
   if (!res.ok) throw new Error(`連線失敗（${res.status}）`);
 
   let data: ApiResponse<T>;
   try {
-    data = (await res.json()) as ApiResponse<T>;
+    data = JSON.parse(res.body) as ApiResponse<T>;
   } catch {
     throw new Error(MALFORMED);
   }
 
   if (!data.ok) {
     if (data.error === 'Unauthorized') {
-      if (responseSessions.get(res) === getSession()) signOut();
+      if (res.session === getSession()) signOut();
       throw new AuthError('請重新登入');
     }
     if (data.error === APP_OUTDATED_MESSAGE) throw new AppOutdatedError(data.error);

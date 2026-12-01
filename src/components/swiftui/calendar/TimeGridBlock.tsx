@@ -14,6 +14,8 @@ import {
   VStack,
 } from '@expo/ui/swift-ui';
 import {
+  accessibilityAddTraits,
+  accessibilityElement,
   accessibilityLabel,
   animation,
   Animation,
@@ -129,7 +131,14 @@ export function TimeGridBlock({ appointment: apt, height, compact, lanes, onPres
                 animation(Animation.easeOut({ duration: 0.2 }), noShow),
                 contentShape(shape),
                 onTapGesture(() => onPress(apt)),
-                accessibilityLabel(`${apt.time} ${title} ${apt.service}${noShow ? ' No show' : ''}`),
+                // One element read whole, as the lines on screen are cut short
+                accessibilityElement('ignore'),
+                accessibilityLabel(
+                  [apt.time, title, apt.service, apt.notes !== title && apt.notes, noShow && 'No show']
+                    .filter(Boolean)
+                    .join(' ')
+                ),
+                accessibilityAddTraits(['isButton']),
               ]}
             >
               <Rectangle modifiers={[frame({ width: 3 }), foregroundStyle(color)]} />

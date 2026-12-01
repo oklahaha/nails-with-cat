@@ -36,7 +36,6 @@ import {
   lineLimit,
   monospacedDigit,
   padding,
-  widgetURL,
 } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
@@ -79,8 +78,9 @@ const TodayWidgetView = (props: TodayWidgetProps, environment: WidgetEnvironment
   const isMedium = environment.widgetFamily === 'systemMedium';
   const next = props.next;
 
-  // Tapping the widget opens the timetable
-  const container = [containerBackground(background, 'widget'), widgetURL('nailswithcat:///')];
+  // No widgetURL: a tap opens the app as it was, while a link would make
+  // expo-router close a sheet being typed (cold starts land on 時間表 anyway)
+  const container = [containerBackground(background, 'widget')];
 
   // Lock screen sizes: iOS draws these monochrome and hides the background
   // (still required, or iOS 17+ shows its placeholder), so no colours

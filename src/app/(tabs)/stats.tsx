@@ -18,6 +18,7 @@ import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { useAppointments } from '@/hooks/useAppointments';
 import { useCustomerAnalytics } from '@/hooks/useCustomerAnalytics';
 import { useCustomers } from '@/hooks/useCustomers';
+import { useToday } from '@/hooks/useNow';
 import { useHideTabBarOnScroll, useTabBarInset } from '@/hooks/useTabBarVisibility';
 import type { ForecastWeek } from '@/types/customerAnalytics';
 import {
@@ -29,7 +30,7 @@ import {
   nextForecastWeek,
   segmentSummary,
 } from '@/utils/customerAnalytics';
-import { addMonths, todayIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
+import { addMonths, WEEKDAY_LABELS } from '@/utils/dates';
 import {
   customerStats,
   daysBetween,
@@ -56,7 +57,7 @@ const LAPSED_MIN_DAYS = 42;
 const LIST_LIMIT = 8;
 
 export default function StatsScreen() {
-  const today = todayIsoDate();
+  const today = useToday();
   const months = useMemo(() => recentMonths(MONTH_COUNT, today), [today]);
   // No end date, so future bookings are known (a lapsed regular may have rebooked)
   const { appointments, loading, refreshing, error, reload } = useAppointments({

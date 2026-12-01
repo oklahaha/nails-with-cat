@@ -136,8 +136,9 @@ function TimetablePage({
   return (
     <TimeGrid
       // Drawn afresh once its bookings arrive, so it opens at the first one
-      // (scrolling the empty placeholder grid meanwhile isn't kept)
-      key={`${days[0]}:${cached === undefined}`}
+      // (scrolling the empty placeholder grid meanwhile isn't kept), and per
+      // mode, since a week and its Sunday's day start on the same date
+      key={`${mode}:${days[0]}:${cached === undefined}`}
       days={days}
       byDate={byDate}
       loading={cached === undefined}

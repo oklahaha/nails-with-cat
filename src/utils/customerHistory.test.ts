@@ -17,4 +17,11 @@ describe('splitHistory', () => {
     expect(past.map((apt) => apt.id)).toEqual(['done', 'noShow']);
     expect(visits.map((apt) => apt.id)).toEqual(['done']);
   });
+
+  it('lists kept deposits, but not on a No show', () => {
+    const kept = makeAppointment({ id: 'kept', keepDeposit: true });
+    const noShow = makeAppointment({ id: 'noShow', keepDeposit: true, status: NO_SHOW });
+    const { keptDeposits } = splitHistory([kept, noShow, makeAppointment()], '2026-12-01');
+    expect(keptDeposits.map((apt) => apt.id)).toEqual(['kept']);
+  });
 });

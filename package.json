@@ -51,7 +51,7 @@
     "ios": "expo start --ios --port 8080",
     "web": "expo start --port 8080",
     "lint": "expo lint",
-    "test": "jest"
+    "test": "TZ=America/New_York jest"
   },
   "private": true,
   "allowScripts": {

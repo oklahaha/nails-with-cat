@@ -109,11 +109,9 @@ export type PhotoOp = {
   index?: number;
 };
 
-/** Finished writes are only needed by reloads that started before them. */
-const PHOTO_OP_TTL_MS = 2 * 60 * 1000;
-
-export function livePhotoOps(ops: PhotoOp[], now: number): PhotoOp[] {
-  const live = ops.filter((op) => op.pending || now - op.at <= PHOTO_OP_TTL_MS);
+/** Ops still pending, or finished from `since` on: only reloads that started before them need them. */
+export function livePhotoOps(ops: PhotoOp[], since: number): PhotoOp[] {
+  const live = ops.filter((op) => op.pending || op.at >= since);
   return live.length === ops.length ? ops : live;
 }
 

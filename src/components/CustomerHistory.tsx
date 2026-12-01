@@ -6,7 +6,8 @@ import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
 import { NO_SHOW, type Appointment } from '@/types/appointment';
 import { openAppointmentDetails } from '@/utils/appointmentActions';
 import { splitHistory } from '@/utils/customerHistory';
-import { formatShortDate, todayIsoDate } from '@/utils/dates';
+import { useToday } from '@/hooks/useNow';
+import { formatShortDate } from '@/utils/dates';
 
 /** Past visits shown before 顯示全部; long-time customers have years of rows. */
 const PAST_PREVIEW = 10;
@@ -27,7 +28,7 @@ type Props = {
 export function CustomerHistory({ appointments, loading, error, onRetry }: Props) {
   const [showAll, setShowAll] = useState(false);
 
-  const { upcoming, past, visits, keptDeposits } = splitHistory(appointments, todayIsoDate());
+  const { upcoming, past, visits, keptDeposits } = splitHistory(appointments, useToday());
   const shownPast = showAll ? past : past.slice(0, PAST_PREVIEW);
 
   return (

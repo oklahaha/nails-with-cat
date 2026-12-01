@@ -3,13 +3,13 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { colors, pressedStyle, radius, spacing } from '@/constants/theme';
+import { useToday } from '@/hooks/useNow';
 import {
   addDays,
   addMonths,
   formatMonthTitle,
   isSameMonth,
   monthGrid,
-  todayIsoDate,
   WEEKDAY_LABELS,
 } from '@/utils/dates';
 import { formatDateHeader } from '@/utils/groupByDate';
@@ -23,7 +23,7 @@ type Props = {
 
 /** Quick 今日 / 明日 / 後日 chips, plus an inline month calendar for other dates. */
 export function DatePicker({ value, onChange, invalid }: Props) {
-  const today = todayIsoDate();
+  const today = useToday();
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(value || today);
 

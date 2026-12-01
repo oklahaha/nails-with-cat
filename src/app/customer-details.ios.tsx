@@ -52,11 +52,12 @@ import { useCustomerAppointments } from '@/hooks/useAppointments';
 import { useCustomerAnalytics } from '@/hooks/useCustomerAnalytics';
 import { removeCustomer, saveCustomer } from '@/hooks/customerWrites';
 import { findCachedCustomer, useLiveCustomer } from '@/hooks/useCustomers';
+import { useToday } from '@/hooks/useNow';
 import type { CustomerInsight } from '@/types/customerAnalytics';
 import { insightFor } from '@/utils/analysisSummary';
 import { splitHistory } from '@/utils/customerHistory';
 import { formatPercent, hasFreshAnalytics, segmentDescription } from '@/utils/customerAnalytics';
-import { formatShortDate, todayIsoDate } from '@/utils/dates';
+import { formatShortDate } from '@/utils/dates';
 import { instagramHandle, openInstagram } from '@/utils/instagram';
 import { customerEditErrors, editedCustomerInput } from '@/utils/customerEdit';
 import { formatPhone, localPhone } from '@/utils/phone';
@@ -98,7 +99,7 @@ export default function CustomerDetailsScreen() {
     customer
   );
 
-  const today = todayIsoDate();
+  const today = useToday();
   const insight =
     customer && hasFreshAnalytics(analytics, today) ? insightFor(analytics, customer) : undefined;
   const { upcoming, past, visits, keptDeposits } = useMemo(

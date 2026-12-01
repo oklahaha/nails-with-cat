@@ -124,9 +124,9 @@ describe('withPhotosOf', () => {
 });
 
 describe('livePhotoOps', () => {
-  it('forgets finished ops after a while, never pending ones', () => {
+  it('forgets ops finished before the cutoff, never pending ones', () => {
     const ops = [op({ pending: false, at: 0 }), op({ pending: true, at: 0 })];
-    expect(livePhotoOps(ops, 10 * 60 * 1000)).toEqual([ops[1]]);
-    expect(livePhotoOps(ops, 1000)).toBe(ops);
+    expect(livePhotoOps(ops, 1)).toEqual([ops[1]]);
+    expect(livePhotoOps(ops, 0)).toBe(ops);
   });
 });

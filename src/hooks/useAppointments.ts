@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 're
 
 import { onSignOut } from '@/auth/session';
 import {
+  FINISHED_WRITE_TTL_MS,
   listAppointments,
   listCustomerAppointments,
   listFinishedPhotoAppointments,
@@ -263,13 +264,11 @@ function withAppointment(
  * may predate them. `apt` is null for a delete.
  */
 const localWrites = new Map<string, { apt: Appointment | null; pending: boolean; at: number }>();
-/** Finished writes are only needed by reloads that started before them. */
-const LOCAL_WRITE_TTL_MS = 2 * 60 * 1000;
 
 function applyLocalWrites(key: string, list: Appointment[], startedAt: number): Appointment[] {
   let next = list;
   for (const [id, write] of localWrites) {
-    if (!write.pending && Date.now() - write.at > LOCAL_WRITE_TTL_MS) {
+    if (!write.pending && Date.now() - write.at > FINISHED_WRITE_TTL_MS) {
       localWrites.delete(id);
     } else if (write.pending || write.at >= startedAt) {
       next = withAppointment(key, next, id, write.apt);
@@ -286,7 +285,7 @@ function applyLocalWrites(key: string, list: Appointment[], startedAt: number): 
 let photoOps: PhotoOp[] = [];
 
 function withPhotoOps(list: Appointment[], startedAt?: number): Appointment[] {
-  photoOps = livePhotoOps(photoOps, Date.now());
+  photoOps = livePhotoOps(photoOps, Date.now() - FINISHED_WRITE_TTL_MS);
   if (photoOps.length === 0) return list;
   let changed = false;
   const next = list.map((apt) => {
