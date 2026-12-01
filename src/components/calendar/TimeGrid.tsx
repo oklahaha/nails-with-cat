@@ -141,7 +141,7 @@ export function TimeGrid({ days, byDate, onPressAppointment, onPressDay }: Props
                     appointment={block.appointment}
                     frame={{
                       top: toY(block.start),
-                      height: Math.max(toY(block.end) - toY(block.start), 18),
+                      height: toY(block.end) - toY(block.start),
                       left: `${block.lane * widthPct}%`,
                       width: `${widthPct}%`,
                     }}

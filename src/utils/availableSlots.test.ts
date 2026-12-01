@@ -30,6 +30,13 @@ describe('daySlots', () => {
     expect(day.booked).toEqual(['10:00']);
   });
 
+  it('keeps the break even if a listed 眼睫毛 time is booked as 角蛋白 (1 h)', () => {
+    // 12:15 as 角蛋白 ends 13:15, so 14:00 would leave the three customers no hour off: 13:15 instead
+    const date = '2026-12-03';
+    const both = makeAppointment({ date, service: '整甲 + 眼睫毛', time: '16:15', endTime: '20:15' });
+    expect(times(daySlots(date, [both], 0, '眼睫毛'))).toEqual(['10:00', '12:15', '13:15']);
+  });
+
   it('closes on Wednesdays', () => {
     expect(daySlots('2026-11-25', []).status).toBe('closed');
   });

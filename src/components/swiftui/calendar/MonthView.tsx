@@ -29,6 +29,7 @@ import {
 import {
   layoutMonth,
   LEGEND_ROW_GAP,
+  servicesInMonth,
   WEEKDAY_ROW_HEIGHT,
   type MonthLayout,
 } from '@/components/calendar/monthLayout';
@@ -218,18 +219,4 @@ function Legend({ rows, height }: { rows: string[][]; height: number }) {
       ))}
     </VStack>
   );
-}
-
-/** Distinct services booked in the anchor's month, in first-seen order. */
-function servicesInMonth(
-  weeks: string[][],
-  anchor: string,
-  byDate: Map<string, Appointment[]>,
-): string[] {
-  const seen = new Set<string>();
-  for (const date of weeks.flat()) {
-    if (!isSameMonth(date, anchor)) continue;
-    for (const apt of byDate.get(date) ?? []) seen.add(apt.service);
-  }
-  return [...seen];
 }

@@ -4,6 +4,7 @@ import {
   defaultDurationFor,
   defaultPriceFor,
   editFollows,
+  formPrice,
   NO_NAIL_EXTRAS,
   openedEdit,
   pricedChoicesOf,
@@ -30,6 +31,9 @@ describe('default Duration and 收費', () => {
     const foot = { handOrFoot: '腳', ...none };
     expect(defaultDurationFor('整甲 + 眼睫毛', foot)).toBe(180);
     expect(defaultPriceFor('整甲 + 眼睫毛', foot)).toBe(726);
+    const both = { handOrFoot: '手 + 腳', ...none };
+    expect(defaultDurationFor('整甲 + 眼睫毛', both)).toBe(300);
+    expect(defaultPriceFor('整甲 + 眼睫毛', both)).toBe(944);
   });
 
   it.each<[string, Partial<ServiceChoices>, number, number]>([
@@ -104,5 +108,15 @@ describe('editFollows', () => {
 
   it('has nothing to follow for a new booking', () => {
     expect(editFollows(undefined, undefined)).toEqual({ price: undefined, lashStyle: undefined });
+  });
+});
+
+describe('formPrice', () => {
+  it('takes the first 報價, then the top-up price (even $0), then the service default', () => {
+    const hand = { handOrFoot: '手', ...none };
+    expect(formPrice('整甲', hand, 380, undefined)).toBe(380);
+    expect(formPrice('補甲', hand, undefined, 0)).toBe(0);
+    expect(formPrice('補甲', hand)).toBe(30);
+    expect(formPrice('', hand)).toBeUndefined();
   });
 });

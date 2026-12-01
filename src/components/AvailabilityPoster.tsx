@@ -94,8 +94,13 @@ export function AvailabilityPoster({ from, to, days, service = 'any', ref }: Pro
 
       {service === 'any' ? (
         <>
-          <Text style={styles.note}>整甲約 2.5 小時 · 眼睫毛約 2 小時 · 一個項目一個時段</Text>
-          <Text style={styles.noteEn}>Gel nails approx. 2.5 hrs · Lashes approx. 2 hrs · One service per slot</Text>
+          <Text style={styles.note}>
+            整甲約 {serviceHours('整甲')} 小時 · 眼睫毛約 {serviceHours('眼睫毛')} 小時 · 一個項目一個時段
+          </Text>
+          <Text style={styles.noteEn}>
+            Gel nails approx. {serviceHours('整甲')} hrs · Lashes approx. {serviceHours('眼睫毛')} hrs · One service
+            per slot
+          </Text>
         </>
       ) : (
         <>

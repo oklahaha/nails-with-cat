@@ -3,11 +3,11 @@
  * minutes, side-by-side lanes for overlaps, and the hour to open at.
  */
 import type { Appointment } from '@/types/appointment';
-import { timeToMinutes } from '@/utils/dates';
+import { bookingSpan } from '@/utils/overlap';
 
 /** Hour the grid opens at on days other than today, unless a booking starts earlier. */
 const DEFAULT_START_HOUR = 9;
-/** Shortest block drawn, so zero-length rows (e.g. 特別事項) stay tappable. */
+/** Shortest block drawn, so short bookings stay tappable (zero-length rows already span 30 min). */
 const MIN_BLOCK_MINUTES = 30;
 
 type Block = {
@@ -20,19 +20,12 @@ type Block = {
   lanes: number;
 };
 
-function blockEnd(apt: Appointment, start: number): number {
-  let end = apt.endTime ? timeToMinutes(apt.endTime) : NaN;
-  if (!(end > start) && apt.durationMinutes) end = start + apt.durationMinutes;
-  if (!(end > start)) end = start;
-  return Math.max(end, start + MIN_BLOCK_MINUTES);
-}
-
 /** Assign side-by-side lanes to overlapping appointments within one day. */
 export function layoutBlocks(appointments: Appointment[]): Block[] {
   const sorted = appointments
     .map((apt) => {
-      const start = timeToMinutes(apt.time);
-      return { appointment: apt, start, end: blockEnd(apt, start), lane: 0, lanes: 1 };
+      const [start, end] = bookingSpan(apt);
+      return { appointment: apt, start, end: Math.max(end, start + MIN_BLOCK_MINUTES), lane: 0, lanes: 1 };
     })
     .sort((a, b) => a.start - b.start);
 

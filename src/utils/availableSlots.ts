@@ -334,7 +334,7 @@ export function slotsText(days: DaySlots[], service: SlotService = 'any'): strin
     `🗓 可約時間（${range}）— 以下時間都可以彈性安排，WhatsApp 我哋 🩷`,
     ...lines,
     '',
-    '＊整甲約 2.5 小時、眼睫毛約 2 小時，一個項目一個時段 🙏',
+    `＊整甲約 ${serviceHours('整甲')} 小時、眼睫毛約 ${serviceHours('眼睫毛')} 小時，一個項目一個時段 🙏`,
     '＊淨拆甲／補睫毛／腳甲：WhatsApp 查詢及預約',
     EXTRAS_NOTE,
   ].join('\n');

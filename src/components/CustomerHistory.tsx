@@ -3,8 +3,9 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { serviceColor } from '@/constants/services';
 import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
-import { NO_SHOW, type Appointment } from '@/types/appointment';
+import type { Appointment } from '@/types/appointment';
 import { openAppointmentDetails } from '@/utils/appointmentActions';
+import { bookingMeta } from '@/utils/appointmentTitle';
 import { splitHistory } from '@/utils/customerHistory';
 import { useToday } from '@/hooks/useNow';
 import { formatShortDate } from '@/utils/dates';
@@ -123,14 +124,7 @@ function DateStat({ label, date }: { label: string; date?: string }) {
 }
 
 function HistoryRow({ appointment, divider }: { appointment: Appointment; divider: boolean }) {
-  // 手/腳 only matters for nail services, and $0 is the sheet's "no charge" filler
-  const meta = [
-    appointment.service,
-    appointment.service.includes('甲') ? appointment.handOrFoot : null,
-    appointment.price ? `$${appointment.price}` : null,
-    appointment.status === NO_SHOW ? NO_SHOW : null,
-    appointment.keepDeposit ? '保留訂金' : null,
-  ].filter(Boolean);
+  const meta = [appointment.service, ...bookingMeta(appointment)];
 
   return (
     <Pressable

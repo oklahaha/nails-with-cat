@@ -2,7 +2,11 @@
  * Sizes for the iOS month grid, which shows every booking without scrolling.
  * A week gets the height its busiest day needs, with what's left shared
  * equally, and in a month too busy to fit, every chip shrinks to make room.
+ * Also the services the legend lists, on every platform.
  */
+import type { Appointment } from '@/types/appointment';
+import { isSameMonth } from '@/utils/dates';
+
 export const WEEKDAY_ROW_HEIGHT = 32;
 /** Day number and the space around it. */
 const WEEK_BASE_HEIGHT = 34;
@@ -64,4 +68,18 @@ export function layoutMonth(height: number, chipsPerWeek: number[], legendRows: 
     chipGap,
     fontSize: fitted >= MIN_FONT_SIZE ? fitted : 0,
   };
+}
+
+/** Distinct services booked in the anchor's month, in first-seen order. */
+export function servicesInMonth(
+  weeks: string[][],
+  anchor: string,
+  byDate: Map<string, Appointment[]>,
+): string[] {
+  const seen = new Set<string>();
+  for (const date of weeks.flat()) {
+    if (!isSameMonth(date, anchor)) continue;
+    for (const apt of byDate.get(date) ?? []) seen.add(apt.service);
+  }
+  return [...seen];
 }

@@ -318,6 +318,19 @@ export function editFollows(
   return { price: opened?.price, lashStyle: opened?.lashStyle };
 }
 
+/**
+ * The 收費 a form fills in until it's typed: the first 報價, else the top-up
+ * price (topUpPrice), else the service's own for its 手/腳 and add-ons.
+ */
+export function formPrice(
+  service: ServiceType | '',
+  choices: ServiceChoices,
+  quote?: number,
+  topUp?: number
+): number | undefined {
+  return quote ?? topUp ?? (service ? defaultPriceFor(service, choices) : undefined);
+}
+
 /** Like defaultDurationFor: a 整甲 for 腳 has its own price, and add-ons add theirs. */
 export function defaultPriceFor(service: ServiceType, choices?: ServiceChoices): number | undefined {
   const found = SERVICES.find((s) => s.name === service);

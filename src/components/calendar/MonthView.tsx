@@ -7,6 +7,8 @@ import type { Appointment } from '@/types/appointment';
 import { appointmentTitle } from '@/utils/appointmentTitle';
 import { isSameMonth, monthGrid, WEEKDAY_LABELS } from '@/utils/dates';
 
+import { servicesInMonth } from './monthLayout';
+
 /** Name chips shown per day before collapsing the rest into "+N". */
 const MAX_BARS = 3;
 
@@ -99,20 +101,6 @@ export function MonthView({ anchor, byDate, onPressDay }: Props) {
       ) : null}
     </View>
   );
-}
-
-/** Distinct services booked in the anchor's month, in first-seen order. */
-function servicesInMonth(
-  weeks: string[][],
-  anchor: string,
-  byDate: Map<string, Appointment[]>,
-): string[] {
-  const seen = new Set<string>();
-  for (const date of weeks.flat()) {
-    if (!isSameMonth(date, anchor)) continue;
-    for (const apt of byDate.get(date) ?? []) seen.add(apt.service);
-  }
-  return [...seen];
 }
 
 const styles = StyleSheet.create({

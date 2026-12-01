@@ -16,8 +16,8 @@ import { Platform } from 'react-native';
 
 import {
   defaultDurationFor,
-  defaultPriceFor,
   editFollows,
+  formPrice,
   nailExtrasOf,
   NO_NAIL_EXTRAS,
   openedEdit,
@@ -258,10 +258,7 @@ export function useAppointmentForm({ editing, initial, requireSpecialEndTime }: 
         : `查緊上次做${topUp.setLabel}…`
       : undefined;
   // Follows 報價, else the service, 手/腳 and add-ons, until 收費 is typed by hand
-  const rulePrice =
-    quoteValue ??
-    topUpPrice ??
-    (service ? defaultPriceFor(service, { handOrFoot, lashStyle, ...appliedNailExtras }) : undefined);
+  const rulePrice = formPrice(service, { handOrFoot, lashStyle, ...appliedNailExtras }, quoteValue, topUpPrice);
   // Edits keep the sheet's 收費 until something the price depends on changes,
   // then follow the same rules as a new booking
   const priceKey = [

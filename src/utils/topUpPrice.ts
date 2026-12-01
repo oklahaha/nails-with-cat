@@ -4,7 +4,7 @@
  * - 補眼睫毛 (after 眼睫毛 as 嫁接睫毛; 角蛋白 isn't topped up): within 5 days → $0, within 14 days → $214, else $428
  * - 補甲 (after 整甲): within 5 days → $0, else $30
  */
-import { toLashStyle } from '@/constants/services';
+import { defaultPriceFor, toLashStyle } from '@/constants/services';
 import { NO_SHOW, type Appointment } from '@/types/appointment';
 import { addDays, formatShortDate, parseIsoDate } from '@/utils/dates';
 
@@ -17,6 +17,7 @@ export type TopUpRule = {
   setLabel: string;
   /** Checked in order; the first one the last set falls within wins. */
   tiers: readonly { withinDays: number; price: number }[];
+  /** The service's own 收費 in services.ts. */
   fullPrice: number;
   /** How far back `history` must reach: the widest tier. */
   lookbackDays: number;
@@ -32,14 +33,14 @@ const TOP_UP_RULES: Record<string, TopUpRule> = {
       { withinDays: 5, price: 0 },
       { withinDays: 14, price: 214 },
     ],
-    fullPrice: 428,
+    fullPrice: defaultPriceFor('補眼睫毛') ?? 0,
     lookbackDays: 14,
   },
   補甲: {
     setServices: ['整甲', '整甲 + 眼睫毛'],
     setLabel: '整甲',
     tiers: [{ withinDays: 5, price: 0 }],
-    fullPrice: 30,
+    fullPrice: defaultPriceFor('補甲') ?? 0,
     lookbackDays: 5,
   },
 };

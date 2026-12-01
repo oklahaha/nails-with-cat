@@ -49,8 +49,6 @@ const HOUR_HEIGHT = 56;
 const LABEL_WIDTH = 44;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const GRID_HEIGHT = HOURS.length * HOUR_HEIGHT;
-/** Shortest block drawn, so it stays tappable. */
-const MIN_BLOCK_HEIGHT = 18;
 
 const toY = (minutes: number) => (minutes / 60) * HOUR_HEIGHT;
 const clock = (hours: number, minutes = 0) =>
@@ -170,7 +168,7 @@ export function TimeGrid({
                   ]}
                 >
                   {blocksByDay[dayIndex].map((block) => {
-                    const height = Math.max(toY(block.end) - toY(block.start), MIN_BLOCK_HEIGHT);
+                    const height = toY(block.end) - toY(block.start);
                     return (
                       // Equal slots across the column, with the block in its lane's
                       <HStack

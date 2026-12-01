@@ -3,13 +3,13 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { WhatsAppIcon } from '@/components/WhatsAppIcon';
 import { serviceColor } from '@/constants/services';
 import { colors, pressedStyle, radius, spacing, type } from '@/constants/theme';
-import { NO_SHOW, type Appointment } from '@/types/appointment';
+import type { Appointment } from '@/types/appointment';
 import {
   hasCustomerActions,
   openAppointmentDetails,
   showAppointmentActions,
 } from '@/utils/appointmentActions';
-import { appointmentTitle } from '@/utils/appointmentTitle';
+import { appointmentTitle, bookingMeta } from '@/utils/appointmentTitle';
 import { openWhatsApp, reminderMessage } from '@/utils/whatsapp';
 
 type Props = {
@@ -27,13 +27,7 @@ export function AppointmentCard({ appointment }: Props) {
   const color = serviceColor(appointment.service);
   const title = appointmentTitle(appointment);
   const hasEnd = Boolean(appointment.endTime && appointment.endTime !== appointment.time);
-  // 手/腳 only matters for nail services, and $0 is the sheet's "no charge" filler
-  const meta = [
-    appointment.service.includes('甲') ? appointment.handOrFoot : null,
-    appointment.price ? `$${appointment.price}` : null,
-    appointment.status === '已完成' || appointment.status === NO_SHOW ? appointment.status : null,
-    appointment.keepDeposit ? '保留訂金' : null,
-  ].filter(Boolean);
+  const meta = bookingMeta(appointment);
 
   // The WhatsApp button sits beside the tappable area, not inside it, since
   // buttons can't nest on web

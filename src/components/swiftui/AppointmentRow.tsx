@@ -36,7 +36,7 @@ import {
   openAppointmentDetails,
   toggleNoShow,
 } from '@/utils/appointmentActions';
-import { appointmentTitle } from '@/utils/appointmentTitle';
+import { appointmentTitle, bookingMeta } from '@/utils/appointmentTitle';
 import { parseIsoDate, WEEKDAY_LABELS } from '@/utils/dates';
 import { openWhatsApp, reminderMessage } from '@/utils/whatsapp';
 
@@ -79,18 +79,9 @@ export const AppointmentRow = memo(function AppointmentRow({
   const color = serviceColor(appointment.service);
   const meta = [
     // The history's rows show the time here, since the date leads
-    inCustomerHistory
-      ? hasEnd
-        ? `${appointment.time}–${appointment.endTime}`
-        : appointment.time
-      : null,
-    appointment.service.includes('甲') ? appointment.handOrFoot : null,
-    appointment.price ? `$${appointment.price}` : null,
-    appointment.status === '已完成' || appointment.status === NO_SHOW ? appointment.status : null,
-    appointment.keepDeposit ? '保留訂金' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+    ...(inCustomerHistory ? [hasEnd ? `${appointment.time}–${appointment.endTime}` : appointment.time] : []),
+    ...bookingMeta(appointment),
+  ].join(' · ');
 
   const menu = hasCustomerActions(appointment);
   const content = (
