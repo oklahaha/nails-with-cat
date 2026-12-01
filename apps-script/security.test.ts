@@ -187,6 +187,12 @@ describe('spreadsheet write guards', () => {
     expect(writes.filter((value) => value === "'=AuditOnly!A1")).toHaveLength(4);
     expect(writes).not.toContain('=AuditOnly!A1');
   });
+
+  it('keeps any typed text as typed (a 備注 of 1/2 is no date), and blank cells blank', () => {
+    const f = fixture();
+    expect(f.call("plainText_('1/2')")).toBe("'1/2");
+    expect(f.call("plainText_('')")).toBe('');
+  });
 });
 
 describe('newCustomerId_', () => {
@@ -209,6 +215,14 @@ describe('newCustomerId_', () => {
     f.props.LAST_CUSTOMER_ID = '99999999';
     // The first 8 draws give '88888888' (all digits, retired), then 'ffffffff'
     f.call('var draws = 0; Math.random = function () { return draws++ < 8 ? 0.5 : 0.95; };');
+    expect(f.call("newCustomerId_(['abcdef12'])")).toBe('ffffffff');
+  });
+
+  it('redraws a random ID Sheets would read as a number', () => {
+    const f = fixture();
+    // '183144e0' first, which Sheets would keep as 183144, then 'ffffffff'
+    f.call("var draws = '183144e0'.split('').map(function (c) { return ('0123456789abcdef'.indexOf(c) + 0.5) / 16; });");
+    f.call('Math.random = function () { return draws.length ? draws.shift() : 0.99; };');
     expect(f.call("newCustomerId_(['abcdef12'])")).toBe('ffffffff');
   });
 });

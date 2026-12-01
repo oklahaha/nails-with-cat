@@ -4,6 +4,9 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { createContext, runInContext } from 'vm';
 
+/** A value as Sheets keeps it: a leading apostrophe makes the rest text and isn't stored. */
+const stored = (v: unknown) => (typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
+
 function fakeSheet(rows: unknown[][]) {
   const sheet = {
     getLastRow: () => rows.length,
@@ -14,9 +17,18 @@ function fakeSheet(rows: unknown[][]) {
       getDisplayValues: () =>
         Array.from({ length: nr }, (_, i) => rows[r - 1 + i].slice(c - 1, c - 1 + nc).map(String)),
       setValue: (v: unknown) => {
-        rows[r - 1][c - 1] = v;
+        rows[r - 1][c - 1] = stored(v);
       },
+      getA1Notation: () => `${r}:${c}`,
     }),
+    getRangeList: (cells: string[]) => ({
+      setValue: (v: unknown) =>
+        cells.forEach((cell) => {
+          const [r, c] = cell.split(':').map(Number);
+          rows[r - 1][c - 1] = stored(v);
+        }),
+    }),
+    deleteRow: (r: number) => rows.splice(r - 1, 1),
   };
   return { ...sheet, getDataRange: () => sheet.getRange(1, 1, rows.length, rows[0].length) };
 }
@@ -64,6 +76,43 @@ describe('updateCustomer_', () => {
     const f = fixture();
     f.call("updateCustomer_({ id: 'c1', name: '陳小姐' }, { name: '陳小姐', phone: '9000-0000' })");
     expect(f.rows[1][2]).toBe('90000000');
+  });
+
+  it('renames only the bookings stored under the old name, and none from a blank one', () => {
+    const f = fixture();
+    f.bookings.push(['a1', '陳小姐'], ['a2', 'c1'], ['s1', ''], ['a3', '陳小姐太']);
+    const customerCells = () => f.bookings.slice(1).map((row) => row[1]);
+    f.call("updateCustomer_({ id: 'c1', name: '陳小姐' }, { name: '陳太', phone: '91234567' })");
+    expect(customerCells()).toEqual(['陳太', 'c1', '', '陳小姐太']);
+
+    // Her name cleared by hand while a phone still lists her: no 特別事項 (blank 顧客姓名) gets it
+    f.rows[1][1] = '';
+    f.call("updateCustomer_({ id: 'c1', name: '陳太' }, { name: '陳太太', phone: '91234567' })");
+    expect(customerCells()).toEqual(['陳太', 'c1', '', '陳小姐太']);
+    expect(f.rows[1][1]).toBe('陳太太');
+  });
+
+  it('leaves the customer as they were when renaming their bookings fails, so saving again finishes it', () => {
+    const f = fixture();
+    f.bookings.push(['a1', '陳小姐']);
+    const rename = "updateCustomer_({ id: 'c1', name: '陳小姐' }, { name: '陳太', phone: '91234567' })";
+    f.call("var realReplace = replaceCustomerRefs_; replaceCustomerRefs_ = function () { throw new Error('Service Spreadsheets failed'); }");
+    expect(() => f.call(rename)).toThrow('Service Spreadsheets failed');
+    expect(f.rows[1][1]).toBe('陳小姐');
+
+    f.call('replaceCustomerRefs_ = realReplace');
+    f.call(rename);
+    expect([f.rows[1][1], f.bookings[1][1]]).toEqual(['陳太', '陳太']);
+  });
+});
+
+describe('deleteCustomer_', () => {
+  it('rewrites the bookings that store their 顧客ID to the name, so their history still reads', () => {
+    const f = fixture();
+    f.bookings.push(['a1', 'c1'], ['a2', '李小姐'], ['s1', '']);
+    expect(f.call("deleteCustomer_({ id: 'c1', name: '陳小姐' })")).toBe('陳小姐');
+    expect(f.bookings.slice(1).map((row) => row[1])).toEqual(['陳小姐', '李小姐', '']);
+    expect(f.rows).toHaveLength(1);
   });
 });
 

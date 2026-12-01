@@ -7,6 +7,9 @@ import { createContext, runInContext } from 'vm';
 const BOOKING = 'BBBBBBBBBBBBBBBBBBBBBB';
 const CREATE = 'CCCCCCCCCCCCCCCCCCCCCC';
 
+/** A value as Sheets keeps it: a leading apostrophe makes the rest text and isn't stored. */
+const stored = (v: unknown) => (typeof v === 'string' && v.startsWith("'") ? v.slice(1) : v);
+
 /** A sheet as rows, row 1 its headers; date cells show as 2026/12/1, as the real sheet's do. */
 function fakeSheet(rows: unknown[][]) {
   const show = (v: unknown) =>
@@ -22,7 +25,7 @@ function fakeSheet(rows: unknown[][]) {
       getValues: () => grid((v) => v),
       getDisplayValues: () => grid(show),
       setValue: (v: unknown) => {
-        rows[r - 1][c - 1] = v;
+        rows[r - 1][c - 1] = stored(v);
       },
       getA1Notation: () => `${r}:${c}`,
     };
@@ -38,10 +41,10 @@ function fakeSheet(rows: unknown[][]) {
       setValue: (v: unknown) =>
         cells.forEach((cell) => {
           const [r, c] = cell.split(':').map(Number);
-          rows[r - 1][c - 1] = v;
+          rows[r - 1][c - 1] = stored(v);
         }),
     }),
-    appendRow: (row: unknown[]) => rows.push(row),
+    appendRow: (row: unknown[]) => rows.push(row.map(stored)),
     deleteRow: (r: number) => rows.splice(r - 1, 1),
   };
 }
@@ -148,6 +151,15 @@ describe('a resent booking create', () => {
     f.failing.add('DELETED_APPOINTMENT_IDS');
     expect(f.post({ action: 'deleteAppointment', id: BOOKING }).ok).toBe(false);
     expect(rows).toHaveLength(2);
+  });
+
+  it('answers a delete that went through as done, though reading 顧客 after it fails', () => {
+    const f = fixture();
+    f.post({ action: 'createAppointment', format: 5, id: BOOKING, appointment: booking });
+    f.call("console = { error: function () {} }; readCustomers_ = function () { throw new Error('Service Spreadsheets timed out'); };");
+    expect(f.post({ action: 'deleteAppointment', id: BOOKING })).toEqual({ ok: true });
+    expect(f.sheets.預約資料.rows).toHaveLength(1);
+    expect(f.pushes).toEqual(['新預約', '預約已刪除']);
   });
 
   it('keeps the newest 300 ids, under a property’s 9 KB', () => {

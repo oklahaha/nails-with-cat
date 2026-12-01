@@ -1195,6 +1195,7 @@ function deleteAppointment_(id) {
   id = String(id || '').trim();
   if (!id) throw new Error('id is required');
   const ss = openSpreadsheet_();
+  const tz = ss.getSpreadsheetTimeZone();
   let row = null;
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -1214,7 +1215,15 @@ function deleteAppointment_(id) {
   } finally {
     lock.releaseLock();
   }
-  return toAppointment_(row, readCustomers_(ss), ss.getSpreadsheetTimeZone());
+  // The row is gone, so a failed 顧客 read mustn't report the delete as failed: the
+  // push then names the cell as stored (a name, or a 顧客ID)
+  let customers = { byId: {}, byName: {} };
+  try {
+    customers = readCustomers_(ss);
+  } catch (e) {
+    console.error(e);
+  }
+  return toAppointment_(row, customers, tz);
 }
 
 // ---------------------------------------------------------------------------
@@ -1922,8 +1931,9 @@ function newCustomerId_(ids) {
   do {
     id = '';
     for (let i = 0; i < length; i++) id += chars[Math.floor(Math.random() * chars.length)];
-    // A retired number (LAST_CUSTOMER_ID) counts as taken too
-  } while (existing[id] || (/^\d+$/.test(id) && Number(id) <= retiredUpTo));
+    // Sheets would keep one that reads as a number (01234567, 183144e0) as another value;
+    // skipping all-digit ones also skips every retired number (LAST_CUSTOMER_ID)
+  } while (existing[id] || /^\d+(e\d+)?$/i.test(id));
   return id;
 }
 
@@ -1977,6 +1987,12 @@ function updateCustomer_(key, input, writeId) {
     if (name !== found.name && readCustomers_(ss).byName[name]) {
       throw new Error('已有同名顧客：' + name);
     }
+    // Bookings first: if that fails nothing has changed, and if a write below fails the
+    // customer keeps the old name, so they're still found and saving again finishes it
+    if (name !== found.name) {
+      replaceCustomerRefs_(ss, found.name, name);
+      SpreadsheetApp.flush();
+    }
 
     // Kept fields stay as the cell has them (a formula, a formatted number)
     if (keep.indexOf('name') === -1) {
@@ -1991,7 +2007,6 @@ function updateCustomer_(key, input, writeId) {
     if (source !== undefined && headers.indexOf(CUST_COL.source) !== -1) {
       sheet.getRange(found.rowIndex, headers.indexOf(CUST_COL.source) + 1).setValue(plainText_(source));
     }
-    if (name !== found.name) replaceCustomerRefs_(ss, found.name, name);
     SpreadsheetApp.flush();
     if (writeId) addReceipt_(WRITE_RECEIPTS, writeId);
 
@@ -2071,6 +2086,8 @@ function findCustomerRow_(sheet, key, optional) {
 
 /** In 預約資料, change every 顧客姓名 cell holding `from` to `to`. */
 function replaceCustomerRefs_(ss, from, to) {
+  // A blank name (cleared by hand) would match every 特別事項 row, not one customer's bookings
+  if (!from) return;
   const sheet = getSheet_(ss, SHEET_APPOINTMENTS);
   const col = readHeaders_(sheet).indexOf(COL.customerName);
   const lastRow = sheet.getLastRow();
@@ -2321,13 +2338,15 @@ function getSheet_(ss, name) {
 }
 
 /**
- * Typed text as a cell value that stays text: Sheets reads values starting
- * with = + - @ as formulas or numbers (a 備注 of "+延長" would show #ERROR!),
- * so those get a leading apostrophe, which Sheets hides and drops on read.
+ * Typed text as a cell value that stays as typed: Sheets reads text starting
+ * with = + - @ as a formula (a 備注 of "+延長" would show #ERROR!), and text
+ * like 1/2, 10:30 or 0123 as a date, time or number, so any non-empty value
+ * gets a leading apostrophe, which Sheets hides and drops on read (a typed
+ * leading ' then stays too). Blank stays blank, so empty cells hold nothing.
  */
 function plainText_(value) {
   const text = String(value);
-  return /^[=+\-@]/.test(text) ? "'" + text : text;
+  return text ? "'" + text : text;
 }
 
 function cellText_(row, header) {

@@ -6,6 +6,16 @@ import { createContext, runInContext } from 'vm';
 
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
 
+/**
+ * A value as Sheets keeps it: a leading apostrophe makes the rest text and isn't
+ * stored, and other text starting with = becomes a formula.
+ */
+function stored(v: unknown) {
+  if (typeof v !== 'string') return v;
+  if (v.startsWith("'")) return v.slice(1);
+  return v.startsWith('=') ? { formula: v } : v;
+}
+
 function fakeSheet(rows: unknown[][]) {
   return {
     rows,
@@ -24,7 +34,7 @@ function fakeSheet(rows: unknown[][]) {
           Array.from({ length: nc }, (_, j) => String(rows[r - 1 + i]?.[c - 1 + j] ?? ''))
         ),
       setValue: (v: unknown) => {
-        rows[r - 1][c - 1] = v;
+        rows[r - 1][c - 1] = stored(v);
       },
     }),
     appendRow: (row: unknown[]) => rows.push(row),
@@ -169,7 +179,8 @@ describe('相片 tab', () => {
     const input = "{ customerName: 'a', date: '2026-11-26', time: '10:00', service: '整甲', price: 300, quotesByPath: { r1: 999 } }";
     expect(() => f.call(`updateAppointment_('${ID}', ${input})`)).toThrow('protected');
     expect(restored).toEqual(['=100+118']);
-    expect(f.bookings.rows[2][1]).toBe("'=色");
+    // Back as text, not a formula
+    expect(f.bookings.rows[2][1]).toBe('=色');
     expect(f.photos.rows[2][3]).toBe(380);
   });
 
