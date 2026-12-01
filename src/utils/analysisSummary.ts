@@ -94,6 +94,22 @@ export function revenueShares(analytics: CustomerAnalytics): { label: string; sh
   }));
 }
 
+export type HourlyRevenue = {
+  service: string;
+  /** 收費 per booked hour, HK$ */
+  perHour: number;
+  bookings: number;
+  /** Bookings charged $0 (free top-ups) */
+  free: number;
+};
+
+/** What an hour of the chair earned per service over the last 12 months, highest first. */
+export function revenuePerHour(analytics: CustomerAnalytics): HourlyRevenue[] {
+  return rowsFor(analytics, 'revenue_per_hour')
+    .map((r) => ({ service: r.group, perHour: r.value ?? 0, bookings: r.n ?? 0, free: Number(r.subgroup) || 0 }))
+    .sort((a, b) => b.perHour - a.perHour);
+}
+
 export type NextServiceMix = {
   from: string;
   /** Visits after which the next one was counted */

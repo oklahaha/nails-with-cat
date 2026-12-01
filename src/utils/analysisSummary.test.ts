@@ -12,6 +12,7 @@ import {
   newCustomerReturn,
   newCustomerSources,
   nextServices,
+  revenuePerHour,
   revenueShares,
   visitRhythm,
   workload,
@@ -120,6 +121,19 @@ describe('analysisSummary', () => {
     });
     expect(modelCheck(analytics([]))).toBeNull();
     expect(revenueShares(a)).toEqual([{ label: '頭 20%', share: 0.57, customers: 191 }]);
+  });
+
+  it('ranks revenue per hour and reads the free count from the subgroup', () => {
+    const a = analytics([
+      row('revenue_per_hour', '整甲', 81, { n: 640, subgroup: '2' }),
+      row('revenue_per_hour', '眼睫毛', 196, { n: 72, subgroup: '0' }),
+      row('revenue_per_hour', '補眼睫毛', 11, { n: 61, subgroup: '58' }),
+    ]);
+    expect(revenuePerHour(a)).toEqual([
+      { service: '眼睫毛', perHour: 196, bookings: 72, free: 0 },
+      { service: '整甲', perHour: 81, bookings: 640, free: 2 },
+      { service: '補眼睫毛', perHour: 11, bookings: 61, free: 58 },
+    ]);
   });
 
   it('sums expected returns without customers already booked', () => {

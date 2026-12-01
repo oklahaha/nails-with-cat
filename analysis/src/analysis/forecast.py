@@ -161,7 +161,10 @@ def error_table(backtest: pd.DataFrame, min_actual_for_mape: float = 1.0) -> pd.
 # Chosen in notebooks/03 by AIC on the weeks before the back-test, then confirmed
 # by the rolling-origin back-test against the baselines
 ORDER = (0, 1, 1)  # = simple exponential smoothing: a level that drifts week to week
-EXOG_COLS = ["sin1", "cos1", "days_off"]
+# The yearly Fourier pair was dropped on 2026-12-01: without it the rolling back-test's MAE was
+# slightly lower over both the last 13 and 26 origins (2.97 vs 2.98, 3.08 vs 3.13 bookings a week),
+# as the drifting level already follows the seasons. The 80% band held 84% of actual weeks
+EXOG_COLS = ["days_off"]
 FOURIER_K = 1
 # Revenue per booking is taken over this many recent weeks
 REVENUE_PER_BOOKING_WEEKS = 8

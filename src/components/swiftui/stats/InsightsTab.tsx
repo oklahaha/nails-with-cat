@@ -1,8 +1,8 @@
 /**
  * 統計 → 洞察: what the nightly analysis found about the studio as a whole:
  * how often customers come back, which new customers stay, where revenue
- * comes from, what customers book next, how full the days are, and how far
- * to trust the predictions. Numbers come from the 分析摘要 tab
+ * comes from, what an hour of each service earns, what customers book next,
+ * how full the days are, and how far to trust the predictions. Numbers come from the 分析摘要 tab
  * (utils/analysisSummary.ts); each chart has a plain-language summary for
  * VoiceOver, and every number its row too, so nothing rests on reading a chart.
  */
@@ -22,6 +22,7 @@ import { colors } from '@/constants/theme';
 import {
   formatRate,
   SMALL_GROUP,
+  type HourlyRevenue,
   type ModelCheck,
   type NewCustomerReturn,
   type NextServiceMix,
@@ -45,13 +46,14 @@ type Insights = {
   rhythm: VisitRhythm[];
   newCustomers: NewCustomerReturn;
   revenueShares: { label: string; share: number; customers: number }[];
+  revenuePerHour: HourlyRevenue[];
   nextServices: NextServiceMix[];
   workload: WorkloadMonth[];
   modelCheck: ModelCheck | null;
 };
 
 export function InsightsTab({ insights }: { insights: Insights }) {
-  const { rhythm, newCustomers, revenueShares, nextServices, workload, modelCheck } = insights;
+  const { rhythm, newCustomers, revenueShares, revenuePerHour, nextServices, workload, modelCheck } = insights;
   const top20 = revenueShares.find((r) => r.label === '頭 20%');
 
   return (
@@ -97,6 +99,7 @@ export function InsightsTab({ insights }: { insights: Insights }) {
           ))}
         </Section>
       ) : null}
+      {revenuePerHour.length > 0 ? <HourlyRevenueSection services={revenuePerHour} /> : null}
       {workload.length > 0 ? <WorkloadSection months={workload} /> : null}
       {modelCheck ? <ModelCheckSection check={modelCheck} /> : null}
     </>
@@ -150,7 +153,7 @@ function NewCustomerSection({ data }: { data: NewCustomerReturn }) {
       title="新客 60 日內回頭率"
       footer={
         <Text>
-          按第一次做的服務，過去 2 年的新客。人數少的組別範圍很闊，只作參考。其他記錄（星期幾、時段、收費）都看不出分別
+          按第一次做的服務，過去 2 年的新客。人數少的組別範圍很闊，只作參考
         </Text>
       }
     >
@@ -249,6 +252,37 @@ function NextServiceSection({ mixes }: { mixes: NextServiceMix[] }) {
               .slice(0, 3)
               .map((n) => `${n.service} ${formatPercent(n.share)}`)
               .join(' · ')}
+          </Text>
+        </VStack>
+      ))}
+    </Section>
+  );
+}
+
+function HourlyRevenueSection({ services }: { services: HourlyRevenue[] }) {
+  const summary = services.map((s) => `${s.service} $${Math.round(s.perHour)}`).join('，');
+  return (
+    <Section
+      title="每小時收入"
+      footer={<Text>過去 12 個月實際收到的收費（包括加價前的舊價）除以預約時數，看哪項服務最用得盡時間，不是現時價目。舊記錄的時長按服務預設計算</Text>}
+    >
+      <Chart
+        type="bar"
+        showGrid
+        data={services.map((s) => ({ x: s.service, y: Math.round(s.perHour), color: serviceColor(s.service) }))}
+        barStyle={{ cornerRadius: 3 }}
+        modifiers={[frame({ height: 150 }), accessibilityLabel(`每小時收入（港元）：${summary}`)]}
+      />
+      {services.map((s) => (
+        <VStack key={s.service} spacing={2} alignment="leading">
+          <HStack>
+            <Text modifiers={[foregroundStyle(serviceColor(s.service))]}>●</Text>
+            <Text>{s.service}</Text>
+            <Spacer />
+            <Text modifiers={[monospacedDigit()]}>${Math.round(s.perHour)} / 小時</Text>
+          </HStack>
+          <Text modifiers={[scaledFont(12), SECONDARY]}>
+            {s.bookings} 次預約{s.free > 0 ? ` · 其中 ${s.free} 次免費` : ''}
           </Text>
         </VStack>
       ))}

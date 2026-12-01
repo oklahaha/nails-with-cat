@@ -134,7 +134,7 @@ depend on the spreadsheet's locale.
   visit rhythm (the median gap among customers who come back, from the mixture cure model; its
   interval comes from refitting on resampled customers, since each one's gaps follow their own
   rhythm) and never-return share per service, new-customer return rate per first service
-  and per 來源, revenue concentration, next-service mix, monthly workload, and an out-of-sample
+  and per 來源, revenue concentration, revenue per booked hour per service, next-service mix, monthly workload, and an out-of-sample
   check of the return model (`summary.py`). The long format lets the app add charts without the
   sheet's layout changing.
 * **預測**: the next 12 weeks, Monday to Sunday, starting with this one: 預計預約 and 預計收入 with

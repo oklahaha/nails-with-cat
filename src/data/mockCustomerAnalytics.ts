@@ -93,6 +93,10 @@ function mockSummary(today: string): AnalyticsSummaryRow[] {
     row('revenue_share', '頭 10%', 0.37, { n: 191 }),
     row('revenue_share', '頭 20%', 0.57, { n: 191 }),
     row('revenue_share', '頭 50%', 0.88, { n: 191 }),
+    row('revenue_per_hour', '眼睫毛', 196, { n: 72, subgroup: '0' }),
+    row('revenue_per_hour', '整甲 + 眼睫毛', 109, { n: 75, subgroup: '0' }),
+    row('revenue_per_hour', '整甲', 81, { n: 640, subgroup: '2' }),
+    row('revenue_per_hour', '補眼睫毛', 11, { n: 61, subgroup: '58' }),
     row('next_service', '整甲', 0.87, { subgroup: '整甲', n: 1136 }),
     row('next_service', '整甲', 0.05, { subgroup: '整甲 + 眼睫毛', n: 1136 }),
     row('next_service', '整甲', 0.08, { subgroup: '拆甲', n: 1136 }),
@@ -109,5 +113,6 @@ function mockSummary(today: string): AnalyticsSummaryRow[] {
     row('model_check', 'AUC', 0.94, { n: 1242 }),
     row('finding', '回訪節奏', 1, { text: '會再來的顧客之中，眼睫毛一般約 29 日回來，比整甲（約 36 日）快。' }),
     row('finding', '收入', 2, { text: '消費最多的 20% 顧客帶來 57% 收入。' }),
+    row('finding', '收入', 3, { text: '過去 12 個月按實際收費計，每小時收入：眼睫毛 $196、整甲 + 眼睫毛 $109、整甲 $81；補眼睫毛有 58 次免費。' }),
   ];
 }
