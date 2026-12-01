@@ -105,8 +105,9 @@ export type HourlyRevenue = {
 
 /** What an hour of the chair earned per service over the last 12 months, highest first. */
 export function revenuePerHour(analytics: CustomerAnalytics): HourlyRevenue[] {
+  const free = new Map(rowsFor(analytics, 'free_bookings').map((r) => [r.group, r.value]));
   return rowsFor(analytics, 'revenue_per_hour')
-    .map((r) => ({ service: r.group, perHour: r.value ?? 0, bookings: r.n ?? 0, free: Number(r.subgroup) || 0 }))
+    .map((r) => ({ service: r.group, perHour: r.value ?? 0, bookings: r.n ?? 0, free: free.get(r.group) ?? 0 }))
     .sort((a, b) => b.perHour - a.perHour);
 }
 

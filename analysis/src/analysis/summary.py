@@ -30,8 +30,8 @@ Items (項目):
   first_visit_model: the whole model's likelihood-ratio p and its AUC on
   later customers
 * spend_per_visit: mean spend per visit day per full set, last 12 months (CI)
-* revenue_per_hour: 收費 per booked hour per service, last 12 months (subgroup
-  免費 = how many of its bookings were charged $0, e.g. free top-ups)
+* revenue_per_hour: 收費 per booked hour per service, last 12 months;
+  free_bookings: how many of those bookings were charged $0 (e.g. free top-ups)
 * price_list / price_paid / new_price_uptake: today's list price, the mean
   charged and the share charged at least the list, per full set, last 90 days
 * addon_confidence / addon_lift: add-on rules (Apriori) seen 20+ times
@@ -57,7 +57,7 @@ from analysis import returns as R
 from analysis import sequences as SQ
 from analysis import survival as SV
 from analysis.clean import Frames
-from analysis.features import inter_visit_gaps, visit_days
+from analysis.features import best_duration, inter_visit_gaps, visit_days
 from analysis.retention import first_visits
 
 CATEGORY_LABEL = {"nails": "整甲", "lashes": "眼睫毛", "both": "整甲 + 眼睫毛"}
@@ -81,7 +81,7 @@ PREDICTOR_LABEL = {
     "lashes": "第一次做眼睫毛", "both": "第一次做整甲 + 眼睫毛", "top_up_only": "第一次只做補",
     "spend_100": "第一次消費較高", "price_unknown": "收費未記錄", "weekend": "週末來", "evening": "晚上來",
     "q2": "4–6 月來", "q3": "7–9 月來", "q4": "10–12 月來",
-    "deposit_paid": "有付訂金", "year_2025_on": "2025 年後才來",
+    "deposit_paid": "有付訂金", "year_2025_on": "2025 年起才來",
 }
 
 
@@ -238,10 +238,9 @@ def revenue_per_hour_rows(frames: Frames) -> list[dict]:
     Hours as capacity.py counts them (best_duration: the row's own Duration, else
     the app's default for its service and add-ons). From `bookings`, as the
     workload is, so a deleted customer's bookings still count. Bookings without a
-    收費 are left out; free ones ($0 top-ups) stay in, since they take the time too.
+    收費 are left out; free ones ($0 top-ups) stay in, since they take the time too,
+    and free_bookings counts them.
     """
-    from analysis.features import best_duration
-
     end = frames.observation_end
     b = frames.bookings
     v = b[(b["date"] > end - pd.Timedelta(days=365)) & b["price"].notna()].copy()
@@ -250,8 +249,8 @@ def revenue_per_hour_rows(frames: Frames) -> list[dict]:
     rows = []
     for service, g in v.groupby("service"):
         if len(g) >= MIN_HOURLY_BOOKINGS:
-            rows.append(_row("revenue_per_hour", service, g["price"].sum() / g["hours"].sum(), n=len(g),
-                             subgroup=str(int((g["price"] == 0).sum()))))
+            rows.append(_row("revenue_per_hour", service, g["price"].sum() / g["hours"].sum(), n=len(g)))
+            rows.append(_row("free_bookings", service, int((g["price"] == 0).sum()), n=len(g)))
     return rows
 
 
@@ -394,8 +393,8 @@ def findings(rows: pd.DataFrame) -> list[dict]:
     full = hourly[hourly.index.isin(FULL_SETS)].sort_values("value", ascending=False)
     if len(full) >= 2:
         parts = "、".join(f"{k} ${v:.0f}" for k, v in full["value"].items())
-        free = hourly[hourly["subgroup"].astype(int) >= MIN_GROUP]
-        extra = "".join(f"；{k}有 {int(r['subgroup'])} 次免費" for k, r in free.iterrows())
+        free = get("free_bookings")["value"]
+        extra = "".join(f"；{k}有 {v:.0f} 次免費" for k, v in free.items() if v >= MIN_GROUP)
         out.append(("收入", f"過去 12 個月按實際收費計，每小時收入：{parts}{extra}。"))
 
     uptake = get("new_price_uptake")

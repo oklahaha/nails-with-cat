@@ -10,6 +10,7 @@ import {
   ZStack,
 } from '@expo/ui/swift-ui';
 import {
+  accessibilityHidden,
   accessibilityLabel,
   disabled,
   font,
@@ -174,7 +175,7 @@ export function OverviewTab({ months, monthly, selected, onSelect, services, hea
             </ZStack>
             {services.map((s) => (
               <HStack key={s.service} spacing={8}>
-                <Text modifiers={[foregroundStyle(serviceColor(s.service))]}>●</Text>
+                <Text modifiers={[foregroundStyle(serviceColor(s.service)), accessibilityHidden(true)]}>●</Text>
                 <Text>{s.service}</Text>
                 <Spacer />
                 <Text modifiers={[SECONDARY, monospacedDigit()]}>

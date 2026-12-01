@@ -171,7 +171,10 @@ REVENUE_PER_BOOKING_WEEKS = 8
 
 
 def exog_frame(appointments: pd.DataFrame, weeks: pd.DatetimeIndex) -> pd.DataFrame:
-    """The model's regressors for these weeks: one Fourier pair and planned days off."""
+    """Candidate regressors for these weeks: one yearly Fourier pair and planned days off.
+
+    The final model takes only EXOG_COLS; the pair stays so the comparison noted there can be re-run.
+    """
     return pd.concat([fourier_terms(weeks, FOURIER_K), days_off(appointments, weeks)], axis=1)
 
 

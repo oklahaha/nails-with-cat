@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 
 from analysis.first_visit import PREDICTORS
-from analysis.summary import COLUMNS, findings, gap_rows, new_return_trend_rows, price_rows, revenue_per_hour_rows
+from analysis.summary import (COLUMNS, MIN_HOURLY_BOOKINGS, findings, gap_rows, new_return_trend_rows, price_rows,
+                              revenue_per_hour_rows)
 from conftest import make_days
 
 
@@ -141,7 +142,7 @@ def test_first_visit_model_leaves_out_todays_phone():
     assert "has_phone" not in PREDICTORS
 
 
-def test_revenue_per_hour_counts_free_bookings_and_skips_unpriced_and_old_ones():
+def test_revenue_per_hour_counts_free_bookings_and_skips_unpriced_old_and_rare_ones():
     visit = {"customer_id": "a", "date": pd.Timestamp("2026-11-01"), "hand_foot": "手", "complex_design": "",
              "removal": False, "extension_level": None, "lash_style": "", "duration_reliable": True}
     bookings = pd.DataFrame(
@@ -149,16 +150,22 @@ def test_revenue_per_hour_counts_free_bookings_and_skips_unpriced_and_old_ones()
         + [visit | {"service": "補眼睫毛", "price": 0.0, "duration_min": 60.0}] * 10
         + [visit | {"service": "補眼睫毛", "price": 214.0, "duration_min": 60.0}] * 10
         + [visit | {"service": "補眼睫毛", "price": np.nan, "duration_min": 60.0}] * 5
-        + [visit | {"service": "眼睫毛", "price": 1.0, "duration_min": 120.0, "date": pd.Timestamp("2025-01-01")}] * 5)
-    rows = {r["group"]: r for r in revenue_per_hour_rows(SimpleNamespace(observation_end=pd.Timestamp("2026-11-30"),
-                                                                         bookings=bookings))}
-    assert rows["眼睫毛"]["value"] == 214 and rows["眼睫毛"]["n"] == 20
+        + [visit | {"service": "眼睫毛", "price": 1.0, "duration_min": 120.0, "date": pd.Timestamp("2025-01-01")}] * 5
+        + [visit | {"service": "補甲", "price": 30.0, "duration_min": 30.0}] * (MIN_HOURLY_BOOKINGS - 1))
+    rows = revenue_per_hour_rows(SimpleNamespace(observation_end=pd.Timestamp("2026-11-30"), bookings=bookings))
+    hourly = {r["group"]: r for r in rows if r["item"] == "revenue_per_hour"}
+    free = {r["group"]: r["value"] for r in rows if r["item"] == "free_bookings"}
+    assert hourly["眼睫毛"]["value"] == 214 and hourly["眼睫毛"]["n"] == 20 and free["眼睫毛"] == 0
     # Free top-ups take the chair too: $2,140 over 20 hours, 10 of them free
-    assert rows["補眼睫毛"]["value"] == 107 and rows["補眼睫毛"]["subgroup"] == "10"
+    assert hourly["補眼睫毛"]["value"] == 107 and free["補眼睫毛"] == 10
+    assert "補甲" not in hourly and "補甲" not in free
 
 
 def test_revenue_per_hour_finding_ranks_full_sets_and_names_free_ones():
-    texts = _texts([("revenue_per_hour", "整甲", "2", 81, np.nan, np.nan, 640),
-                    ("revenue_per_hour", "眼睫毛", "0", 196, np.nan, np.nan, 72),
-                    ("revenue_per_hour", "補眼睫毛", "58", 11, np.nan, np.nan, 61)])
+    texts = _texts([("revenue_per_hour", "整甲", "", 81, np.nan, np.nan, 640),
+                    ("revenue_per_hour", "眼睫毛", "", 196, np.nan, np.nan, 72),
+                    ("revenue_per_hour", "補眼睫毛", "", 11, np.nan, np.nan, 61),
+                    ("free_bookings", "整甲", "", 2, np.nan, np.nan, 640),
+                    ("free_bookings", "眼睫毛", "", 0, np.nan, np.nan, 72),
+                    ("free_bookings", "補眼睫毛", "", 58, np.nan, np.nan, 61)])
     assert "過去 12 個月按實際收費計，每小時收入：眼睫毛 $196、整甲 $81；補眼睫毛有 58 次免費。" in texts

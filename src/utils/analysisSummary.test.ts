@@ -123,11 +123,13 @@ describe('analysisSummary', () => {
     expect(revenueShares(a)).toEqual([{ label: '頭 20%', share: 0.57, customers: 191 }]);
   });
 
-  it('ranks revenue per hour and reads the free count from the subgroup', () => {
+  it('ranks revenue per hour and joins the free bookings by service', () => {
     const a = analytics([
-      row('revenue_per_hour', '整甲', 81, { n: 640, subgroup: '2' }),
-      row('revenue_per_hour', '眼睫毛', 196, { n: 72, subgroup: '0' }),
-      row('revenue_per_hour', '補眼睫毛', 11, { n: 61, subgroup: '58' }),
+      row('revenue_per_hour', '整甲', 81, { n: 640 }),
+      row('free_bookings', '整甲', 2, { n: 640 }),
+      row('revenue_per_hour', '眼睫毛', 196, { n: 72 }),
+      row('revenue_per_hour', '補眼睫毛', 11, { n: 61 }),
+      row('free_bookings', '補眼睫毛', 58, { n: 61 }),
     ]);
     expect(revenuePerHour(a)).toEqual([
       { service: '眼睫毛', perHour: 196, bookings: 72, free: 0 },

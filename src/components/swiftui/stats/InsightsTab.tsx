@@ -8,6 +8,7 @@
  */
 import { Chart, Gauge, HStack, Section, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
+  accessibilityHidden,
   accessibilityLabel,
   foregroundStyle,
   frame,
@@ -124,24 +125,18 @@ function RhythmSection({ rhythm }: { rhythm: VisitRhythm[] }) {
         barStyle={{ cornerRadius: 3 }}
         modifiers={[frame({ height: 150 }), accessibilityLabel(`會再來的顧客回訪日數：${summary}`)]}
       />
-      {rhythm.map((r) => (
-        <VStack key={r.label} spacing={2} alignment="leading">
-          <HStack>
-            <Text modifiers={[foregroundStyle(serviceColor(r.label))]}>●</Text>
-            <Text>{r.label}</Text>
-            <Spacer />
-            <Text modifiers={[monospacedDigit()]}>
-              約 {Math.round(r.value)} 日
-              {r.low != null && r.high != null ? `（${Math.round(r.low)}–${Math.round(r.high)}）` : ''}
-            </Text>
-          </HStack>
-          {r.neverReturn != null ? (
-            <Text modifiers={[scaledFont(12), SECONDARY]}>
-              每次做完，約 {formatPercent(r.neverReturn)} 之後沒有再來
-            </Text>
-          ) : null}
-        </VStack>
-      ))}
+      {rhythm.map((r) => {
+        const range = r.low != null && r.high != null ? `（${Math.round(r.low)}–${Math.round(r.high)}）` : '';
+        return (
+          <LegendRow
+            key={r.label}
+            label={r.label}
+            color={serviceColor(r.label)}
+            value={`約 ${Math.round(r.value)} 日${range}`}
+            detail={r.neverReturn != null ? `每次做完，約 ${formatPercent(r.neverReturn)} 之後沒有再來` : undefined}
+          />
+        );
+      })}
     </Section>
   );
 }
@@ -195,16 +190,26 @@ function RateRow({
   color?: string;
 }) {
   return (
+    <LegendRow
+      label={label}
+      color={color}
+      value={formatRate(item)}
+      detail={`${item.n} 位新客${item.n < SMALL_GROUP ? ' · 人數少，僅供參考' : ''}`}
+    />
+  );
+}
+
+/** The colour dot only repeats the label, so VoiceOver skips it. */
+function LegendRow({ label, value, detail, color }: { label: string; value: string; detail?: string; color?: string }) {
+  return (
     <VStack spacing={2} alignment="leading">
       <HStack>
-        {color ? <Text modifiers={[foregroundStyle(color)]}>●</Text> : null}
+        {color ? <Text modifiers={[foregroundStyle(color), accessibilityHidden(true)]}>●</Text> : null}
         <Text>{label}</Text>
         <Spacer />
-        <Text modifiers={[monospacedDigit()]}>{formatRate(item)}</Text>
+        <Text modifiers={[monospacedDigit()]}>{value}</Text>
       </HStack>
-      <Text modifiers={[scaledFont(12), SECONDARY]}>
-        {item.n} 位新客{item.n < SMALL_GROUP ? ' · 人數少，僅供參考' : ''}
-      </Text>
+      {detail ? <Text modifiers={[scaledFont(12), SECONDARY]}>{detail}</Text> : null}
     </VStack>
   );
 }
@@ -232,7 +237,7 @@ function NextServiceSection({ mixes }: { mixes: NextServiceMix[] }) {
           <HStack key={line.join()} spacing={10}>
             {line.map((service) => (
               <HStack key={service} spacing={3}>
-                <Text modifiers={[scaledFont(11), foregroundStyle(colorOf(service))]}>●</Text>
+                <Text modifiers={[scaledFont(11), foregroundStyle(colorOf(service)), accessibilityHidden(true)]}>●</Text>
                 <Text modifiers={[scaledFont(11), SECONDARY]}>{service}</Text>
               </HStack>
             ))}
@@ -264,7 +269,11 @@ function HourlyRevenueSection({ services }: { services: HourlyRevenue[] }) {
   return (
     <Section
       title="每小時收入"
-      footer={<Text>過去 12 個月實際收到的收費（包括加價前的舊價）除以預約時數，看哪項服務最用得盡時間，不是現時價目。舊記錄的時長按服務預設計算</Text>}
+      footer={
+        <Text>
+          過去 12 個月的實際收費（包括加價前的舊價）除以預約時數，看哪項服務最用得盡時間，不是現時價目。舊記錄的時長按服務預設計算
+        </Text>
+      }
     >
       <Chart
         type="bar"
@@ -274,17 +283,13 @@ function HourlyRevenueSection({ services }: { services: HourlyRevenue[] }) {
         modifiers={[frame({ height: 150 }), accessibilityLabel(`每小時收入（港元）：${summary}`)]}
       />
       {services.map((s) => (
-        <VStack key={s.service} spacing={2} alignment="leading">
-          <HStack>
-            <Text modifiers={[foregroundStyle(serviceColor(s.service))]}>●</Text>
-            <Text>{s.service}</Text>
-            <Spacer />
-            <Text modifiers={[monospacedDigit()]}>${Math.round(s.perHour)} / 小時</Text>
-          </HStack>
-          <Text modifiers={[scaledFont(12), SECONDARY]}>
-            {s.bookings} 次預約{s.free > 0 ? ` · 其中 ${s.free} 次免費` : ''}
-          </Text>
-        </VStack>
+        <LegendRow
+          key={s.service}
+          label={s.service}
+          color={serviceColor(s.service)}
+          value={`$${Math.round(s.perHour)} / 小時`}
+          detail={`${s.bookings} 次預約${s.free > 0 ? ` · 其中 ${s.free} 次免費` : ''}`}
+        />
       ))}
     </Section>
   );
