@@ -7,8 +7,8 @@ adds segments and the weekly forecast (Phase 3) and the summary numbers for
 the app's 洞察 view (Phase 5), then writes the 客人分析, 預測 and 分析摘要 tabs
 of the separate results spreadsheet (Phase 4; skip with --no-write). Add --refresh to fetch the latest data first, as a scheduled
 run should. An end date set by hand (--observation-end or OBSERVATION_END) is
-a back-test and never written, and data whose latest booking is more than
-MAX_DATA_AGE_DAYS old is refused, since the app would show either as tonight's.
+a back-test and never written, and data whose newest 已完成 booking is more
+than MAX_DATA_AGE_DAYS old is refused, since the app would show either as tonight's.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from datetime import date
 import pandas as pd
 
 from analysis import quality
-from analysis.clean import studio_today
+from analysis.clean import STATUS_DONE, studio_today
 from analysis.forecast import final_forecast
 from analysis.results_sheet import (
     CUSTOMERS_TAB,
@@ -38,7 +38,7 @@ from analysis.summary import summary_rows
 from analysis.config import load_settings
 from analysis.pipeline import load_frames
 
-# A latest booking older than this means the source is stale (a copy, not the live sheet), not a holiday
+# A newest 已完成 older than this means the source is stale (a copy, not the live sheet), not a holiday
 MAX_DATA_AGE_DAYS = 14
 
 
@@ -103,10 +103,14 @@ def main(argv: list[str] | None = None) -> None:
     if not settings.analysis_spreadsheet_id:
         print("ANALYSIS_SPREADSHEET_ID is not set, so the results spreadsheet wasn't written")
         return
-    age = (today - frames.observation_end).days
-    if age > MAX_DATA_AGE_DAYS:
-        raise SystemExit(f"The latest booking before today is {age} days old ({frames.observation_end.date()}), so the "
-                         "results spreadsheet wasn't written: is SOURCE_SPREADSHEET_ID a stale copy? The app shows "
+    # Not the latest booking: a copy keeps its advance bookings, so that stays recent for weeks. Its
+    # newest 已完成 stops, as the hourly completePastBookings keeps only the live sheet's up.
+    done = frames.appointments.loc[frames.appointments["status"] == STATUS_DONE, "date"]
+    age = (today - done.max()).days if len(done) else None
+    if age is None or age > MAX_DATA_AGE_DAYS:
+        newest = f"{age} days old ({done.max().date()})" if age is not None else "missing"
+        raise SystemExit(f"The newest 已完成 booking is {newest}, so the results spreadsheet wasn't written: is "
+                         "SOURCE_SPREADSHEET_ID a stale copy, or has completePastBookings stopped? The app shows "
                          "the last results until they're 7 days old")
     run_at = run_timestamp()
     write_results(settings, {

@@ -14,6 +14,8 @@ import pandas as pd
 # up as "new" in its first months: their first visit in the data isn't their
 # first visit. Cohorts before this month are flagged as left-truncated.
 FIRST_CLEAN_COHORT = pd.Period("2022-10", freq="M")
+# A new customer is back if their second visit comes within this many days of the first
+WINDOW_DAYS = 60
 
 
 def first_visits(days: pd.DataFrame) -> pd.DataFrame:
@@ -26,6 +28,14 @@ def first_visits(days: pd.DataFrame) -> pd.DataFrame:
     out["cohort"] = out["first_visit"].dt.to_period("M")
     out["left_truncated"] = out["cohort"] < FIRST_CLEAN_COHORT
     return out
+
+
+def returned_within(firsts: pd.DataFrame, end: pd.Timestamp, window: int = WINDOW_DAYS) -> pd.DataFrame:
+    """The first_visits rows that have had `window` days by `end`, left-truncated cohorts left out,
+    with `back`: whether the second visit came within them."""
+    f = firsts[~firsts["left_truncated"] & (firsts["first_visit"] + pd.Timedelta(days=window) <= end)].copy()
+    f["back"] = (f["second_visit"] - f["first_visit"]).dt.days.le(window)
+    return f
 
 
 def cohort_retention(days: pd.DataFrame, observation_end: pd.Timestamp, max_periods: int = 24,

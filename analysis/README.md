@@ -76,7 +76,7 @@ The final CLV model, MBG/CNBD-k, has no Python package (R's BTYDplus is the refe
 
 ### 3. Share the sheets with it
 
-* **Source sheet** (the dev copy now, the real sheet later): **Share → paste the service
+* **Source sheet** (the real one, which the app writes to): **Share → paste the service
   account email → Viewer**. Viewer plus the read-only scope means the pipeline can't write to it.
 * **Results spreadsheet** (Phase 4): create a new, empty spreadsheet, share it with the same
   email as **Editor**.
@@ -108,8 +108,10 @@ writes the results spreadsheet. The notebooks load the cache through
 
 The app takes whatever is in the results spreadsheet as that night's results, so `run.py`
 doesn't write it when the end date is set by hand (`--observation-end` or `OBSERVATION_END`: a
-back-test), and refuses (exit 1) when the latest booking before today is more than 14 days old,
-which means the source is a stale copy rather than the live sheet.
+back-test), and refuses (exit 1) when the newest 已完成 booking is more than 14 days old, which
+means the source is a stale copy rather than the live sheet (a copy's advance bookings keep its
+latest booking recent, but only the live sheet's 已完成 is kept up, by the hourly
+`completePastBookings`).
 
 ### The results spreadsheet
 

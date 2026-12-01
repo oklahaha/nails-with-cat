@@ -30,9 +30,8 @@ from sklearn.tree import DecisionTreeClassifier
 
 from analysis.clean import Frames
 from analysis.features import add_service_columns, visit_days
-from analysis.retention import FIRST_CLEAN_COHORT
+from analysis.retention import WINDOW_DAYS, first_visits, returned_within
 
-WINDOW_DAYS = 60
 # Train on first visits before this date, test on those from it on
 SPLIT_DATE = pd.Timestamp("2025-07-01")
 
@@ -49,7 +48,6 @@ def first_visit_table(frames: Frames, window: int = WINDOW_DAYS) -> pd.DataFrame
     ordered = days.sort_values(["customer_id", "date"]).assign(
         n=lambda d: d.groupby("customer_id").cumcount())
     first_day = ordered[ordered["n"] == 0].set_index("customer_id")["date"]
-    second_day = ordered[ordered["n"] == 1].set_index("customer_id")["date"]
 
     first_rows = rows.merge(first_day.rename("first_date"), left_on="customer_id", right_index=True)
     first_rows = first_rows[first_rows["date"] == first_rows["first_date"]]
@@ -76,11 +74,10 @@ def first_visit_table(frames: Frames, window: int = WINDOW_DAYS) -> pd.DataFrame
     t["deposit_paid"] = g["deposit"].agg(lambda s: bool(s.fillna(False).any())).reindex(t.index).astype(int)
     t["year_2025_on"] = (first["date"] >= pd.Timestamp("2025-01-01")).astype(int)
 
-    second = second_day.reindex(t.index)
-    t["returned"] = ((second - t["first_visit"]).dt.days <= window).astype(int)
-    eligible = (t["first_visit"].dt.to_period("M") >= FIRST_CLEAN_COHORT) & \
-               (t["first_visit"] + pd.to_timedelta(window, unit="D") <= end)
-    return t[eligible & t["category"].isin(["nails", "lashes", "both"])]
+    back = returned_within(first_visits(days), end, window)["back"]
+    t = t[t.index.isin(back.index) & t["category"].isin(["nails", "lashes", "both"])].copy()
+    t["returned"] = back.reindex(t.index).astype(int)
+    return t
 
 
 def odds_ratios(table: pd.DataFrame, predictors: list[str] = PREDICTORS):

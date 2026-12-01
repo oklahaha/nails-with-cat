@@ -24,6 +24,26 @@ def test_rhythm_is_called_faster_only_when_the_intervals_dont_overlap():
     assert any(t.startswith("會再來的顧客之中") and "比整甲" in t and "快" in t for t in faster)
     overlap = _texts([("gap_median", "整甲", "", 36, 30, 40, 100), ("gap_median", "眼睫毛", "", 33, 28, 38, 100)])
     assert any("分別不大" in t for t in overlap)
+    nails_faster = _texts([("gap_median", "整甲", "", 25, 23, 27, 100), ("gap_median", "眼睫毛", "", 36, 34, 38, 100)])
+    assert any("整甲一般約 25 日回來，比眼睫毛（約 36 日）快" in t for t in nails_faster)
+
+
+def test_forecast_and_segment_sentences_follow_the_sign_of_the_difference():
+    def mae(model, average):
+        return _texts([("forecast_mae", "預測模型", "", model, np.nan, np.nan, 52),
+                       ("forecast_mae", "最近 4 週平均", "", average, np.nan, np.nan, 52)])[0]
+
+    assert mae(1.5, 2.0).endswith("比單看最近 4 週平均準 25%。")
+    assert mae(3.0, 2.0).endswith("比單看最近 4 週平均的誤差還大 50%。")
+    assert mae(2.0, 2.0).endswith("與最近 4 週平均相若。")
+
+    def seg(ours, rfm):
+        return _texts([("segment_check", "分群解釋力", "", ours, np.nan, np.nan, 300),
+                       ("segment_check", "RFM 解釋力", "", rfm, np.nan, np.nan, 300)])[0]
+
+    assert seg(0.3, 0.2).startswith("顧客分群比傳統 RFM")
+    assert seg(0.2, 0.3) == "傳統 RFM 分類比顧客分群更能預示未來半年的來店次數（30% 對 20%）。"
+    assert "同樣" in seg(0.301, 0.299)
 
 
 def test_trend_is_called_a_change_only_when_significant():
@@ -83,6 +103,11 @@ def test_a_failing_section_becomes_a_finding(monkeypatch):
     out = S.summary_rows(SimpleNamespace(observation_end=pd.Timestamp("2026-11-03"), visits=None))
     notes = out[(out["item"] == "finding") & (out["group"] == "注意")]["text"].tolist()
     assert notes == ["今晚有 1 項分析未能完成，其餘照常更新；詳情見伺服器的 data/cron.log。"]
+
+    # The sentences failing too still leaves the numbers and the note
+    monkeypatch.setattr(S, "findings", broken)
+    out = S.summary_rows(SimpleNamespace(observation_end=pd.Timestamp("2026-11-03"), visits=None))
+    assert out["text"].tolist() == ["今晚有 2 項分析未能完成，其餘照常更新；詳情見伺服器的 data/cron.log。"]
 
 
 def test_visit_rhythm_is_the_median_among_customers_who_come_back(monkeypatch):

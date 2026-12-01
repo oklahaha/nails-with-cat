@@ -58,7 +58,7 @@ from analysis import sequences as SQ
 from analysis import survival as SV
 from analysis.clean import Frames
 from analysis.features import best_duration, inter_visit_gaps, visit_days
-from analysis.retention import first_visits
+from analysis.retention import first_visits, returned_within
 
 CATEGORY_LABEL = {"nails": "整甲", "lashes": "眼睫毛", "both": "整甲 + 眼睫毛"}
 # Groups smaller than this are left out: their rates would be noise
@@ -105,10 +105,8 @@ def gap_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
 
 def new_customer_rows(frames: Frames, days: pd.DataFrame) -> list[dict]:
     end = frames.observation_end
-    f = first_visits(days)
-    f = f[~f["left_truncated"] & (f["first_visit"] + pd.Timedelta(days=60) <= end)
-          & (f["first_visit"] > end - pd.DateOffset(years=RECENT_YEARS))].copy()
-    f["back"] = (f["second_visit"] - f["first_visit"]).dt.days.le(60)
+    f = returned_within(first_visits(days), end)
+    f = f[f["first_visit"] > end - pd.DateOffset(years=RECENT_YEARS)].copy()
     first_cat = days.sort_values("date").groupby("customer_id")["category"].first()
     f["first_service"] = first_cat.reindex(f.index).map(CATEGORY_LABEL)
     rows = []
@@ -180,14 +178,12 @@ def model_check_rows(days: pd.DataFrame, end: pd.Timestamp, landmarks: pd.DataFr
 
 def new_return_trend_rows(days: pd.DataFrame, end: pd.Timestamp) -> list[dict]:
     """New customers' 60-day return rate per half-year (last 3 years), and a test of the first against the last."""
-    f = first_visits(days)
+    f = returned_within(first_visits(days), end)
     # Whole half-years: from the first 1 Jan / 1 Jul on or after end − 3 years, not a sliver labelled as one
     floor = end - pd.DateOffset(years=3)
     start = min(d for d in pd.to_datetime([f"{floor.year}-01-01", f"{floor.year}-07-01", f"{floor.year + 1}-01-01"])
                 if d >= floor)
-    f = f[~f["left_truncated"] & (f["first_visit"] + pd.Timedelta(days=60) <= end)
-          & (f["first_visit"] >= start)].copy()
-    f["back"] = (f["second_visit"] - f["first_visit"]).dt.days.le(60)
+    f = f[f["first_visit"] >= start].copy()
     half = np.where(f["first_visit"].dt.month <= 6, "上半年", "下半年")
     f["period"] = f["first_visit"].dt.year.astype(str) + " " + half
     table = INF.rate_table(f["back"], f["period"])
@@ -344,6 +340,9 @@ def findings(rows: pd.DataFrame) -> list[dict]:
         if l["high"] < n["low"]:
             out.append(("回訪節奏", f"會再來的顧客之中，眼睫毛一般約 {l['value']:.0f} 日回來，"
                                     f"比整甲（約 {n['value']:.0f} 日）快。"))
+        elif n["high"] < l["low"]:
+            out.append(("回訪節奏", f"會再來的顧客之中，整甲一般約 {n['value']:.0f} 日回來，"
+                                    f"比眼睫毛（約 {l['value']:.0f} 日）快。"))
         else:
             out.append(("回訪節奏", f"會再來的顧客之中，整甲一般約 {n['value']:.0f} 日、眼睫毛約 {l['value']:.0f} 日"
                                     f"回來一次，分別不大。"))
@@ -440,14 +439,24 @@ def findings(rows: pd.DataFrame) -> list[dict]:
     mae = get("forecast_mae")
     if {"預測模型", "最近 4 週平均"} <= set(mae.index):
         m, b = mae.loc["預測模型", "value"], mae.loc["最近 4 週平均", "value"]
-        better = (b - m) / b
-        out.append(("預測", f"每週預約預測平均誤差約 {m:.1f} 個"
-                            + (f"，比單看最近 4 週平均準 {_pct(better)}。" if better > 0 else "，與最近 4 週平均相若。")))
+        better = round((b - m) / b * 100)
+        if better > 0:
+            versus = f"比單看最近 4 週平均準 {better}%"
+        elif better < 0:
+            versus = f"比單看最近 4 週平均的誤差還大 {-better}%"
+        else:
+            versus = "與最近 4 週平均相若"
+        out.append(("預測", f"每週預約預測平均誤差約 {m:.1f} 個，{versus}。"))
     seg = get("segment_check")
     if {"分群解釋力", "RFM 解釋力"} <= set(seg.index):
         a, b = seg.loc["分群解釋力", "value"], seg.loc["RFM 解釋力", "value"]
-        out.append(("分群", f"顧客分群比傳統 RFM 分類更能預示未來半年的來店次數（{_pct(a)} 對 {_pct(b)}）。"
-                    if a > b else f"顧客分群與傳統 RFM 分類同樣能預示未來半年的來店次數。"))
+        if round(a * 100) == round(b * 100):
+            text = "顧客分群與傳統 RFM 分類同樣能預示未來半年的來店次數。"
+        elif a > b:
+            text = f"顧客分群比傳統 RFM 分類更能預示未來半年的來店次數（{_pct(a)} 對 {_pct(b)}）。"
+        else:
+            text = f"傳統 RFM 分類比顧客分群更能預示未來半年的來店次數（{_pct(b)} 對 {_pct(a)}）。"
+        out.append(("分群", text))
 
     return [_row("finding", title, i + 1, text=text) for i, (title, text) in enumerate(out)]
 
@@ -479,7 +488,12 @@ def summary_rows(frames: Frames, landmarks: pd.DataFrame | None = None) -> pd.Da
             failed += 1
             print(f"summary section failed, skipped: {e!r}")
     table = pd.DataFrame(rows, columns=COLUMNS)
-    found = findings(table)
+    try:
+        found = findings(table)
+    except Exception as e:  # noqa: BLE001 - the numbers still reach the app, without their sentences
+        failed += 1
+        found = []
+        print(f"summary findings failed, skipped: {e!r}")
     if failed:
         found.append(_row("finding", "注意", len(found) + 1,
                           text=f"今晚有 {failed} 項分析未能完成，其餘照常更新；詳情見伺服器的 data/cron.log。"))
